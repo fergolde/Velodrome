@@ -132,7 +132,7 @@ fun HomeScreen(
                         AlbumCarousel(albums = state.latestAlbums, onAlbumClick = onAlbumClick)
                         Spacer(Modifier.height(36.dp))
                     }
-
+/*
                     // ── Aleatorios ─────────────────────────────────────────────────────
                     item {
                         VeloSectionHeader(
@@ -145,7 +145,7 @@ fun HomeScreen(
                         AlbumCarousel(albums = state.randomAlbums, onAlbumClick = onAlbumClick)
                         Spacer(Modifier.height(36.dp))
                     }
-
+*/
                     // ── Recientemente Reproducidos ─────────────────────────────────────
                     item {
                         VeloSectionHeader(
