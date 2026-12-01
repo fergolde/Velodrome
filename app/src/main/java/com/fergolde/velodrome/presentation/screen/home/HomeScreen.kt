@@ -111,101 +111,101 @@ fun HomeScreen(
                     contentPadding = PaddingValues(bottom = VeloListBottomClearance),
                 ) {
 
-        // ── Shuffle button ─────────────────────────────────────────────────
-        item {
-            ShuffleButton(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
-                onShuffle = { viewModel.playShuffle() }
-            )
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Shuffle button ─────────────────────────────────────────────────
+                    item {
+                        ShuffleButton(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
+                            onShuffle = { viewModel.playShuffle() }
+                        )
+                        Spacer(Modifier.height(36.dp))
+                    }
 
-        // ── Recién Añadidos ────────────────────────────────────────────────
-        item {
-            VeloSectionHeader(
-                eyebrow = stringResource(R.string.home_new_arrivals),
-                title   = stringResource(R.string.home_recently_added),
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onViewAll = null
-            )
-            Spacer(Modifier.height(16.dp))
-            AlbumCarousel(albums = state.latestAlbums, onAlbumClick = onAlbumClick)
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Recién Añadidos ────────────────────────────────────────────────
+                    item {
+                        VeloSectionHeader(
+                            eyebrow = stringResource(R.string.home_new_arrivals),
+                            title   = stringResource(R.string.home_recently_added),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onViewAll = null
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        AlbumCarousel(albums = state.latestAlbums, onAlbumClick = onAlbumClick)
+                        Spacer(Modifier.height(36.dp))
+                    }
 
-        // ── Aleatorios ─────────────────────────────────────────────────────
-        item {
-            VeloSectionHeader(
-                eyebrow = stringResource(R.string.home_discover),
-                title   = stringResource(R.string.home_shuffle),
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onViewAll = null
-            )
-            Spacer(Modifier.height(16.dp))
-            AlbumCarousel(albums = state.randomAlbums, onAlbumClick = onAlbumClick)
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Aleatorios ─────────────────────────────────────────────────────
+                    item {
+                        VeloSectionHeader(
+                            eyebrow = stringResource(R.string.home_discover),
+                            title   = stringResource(R.string.home_shuffle),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onViewAll = null
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        AlbumCarousel(albums = state.randomAlbums, onAlbumClick = onAlbumClick)
+                        Spacer(Modifier.height(36.dp))
+                    }
 
-        // ── Más Reproducidos ───────────────────────────────────────────────
-        item {
-            VeloSectionHeader(
-                eyebrow = stringResource(R.string.home_your_favorites),
-                title   = stringResource(R.string.home_most_played),
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onViewAll = null
-            )
-            Spacer(Modifier.height(16.dp))
-            AlbumCarousel(albums = state.topAlbums, onAlbumClick = onAlbumClick)
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Recientemente Reproducidos ─────────────────────────────────────
+                    item {
+                        VeloSectionHeader(
+                            eyebrow = stringResource(R.string.home_just_for_you),
+                            title   = stringResource(R.string.home_recently_played),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onViewAll = null
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        AlbumCarousel(albums = state.recentlyPlayedAlbums, onAlbumClick = onAlbumClick)
+                        Spacer(Modifier.height(36.dp))
+                    }
 
-        // ── Recientemente Reproducidos ─────────────────────────────────────
-        item {
-            VeloSectionHeader(
-                eyebrow = stringResource(R.string.home_just_for_you),
-                title   = stringResource(R.string.home_recently_played),
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onViewAll = null
-            )
-            Spacer(Modifier.height(16.dp))
-            AlbumCarousel(albums = state.recentlyPlayedAlbums, onAlbumClick = onAlbumClick)
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Más Reproducidos ───────────────────────────────────────────────
+                    item {
+                        VeloSectionHeader(
+                            eyebrow = stringResource(R.string.home_your_favorites),
+                            title   = stringResource(R.string.home_most_played),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onViewAll = null
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        AlbumCarousel(albums = state.topAlbums, onAlbumClick = onAlbumClick)
+                        Spacer(Modifier.height(36.dp))
+                    }
 
-        // ── Explora ────────────────────────────────────────────────────────
-        item {
-            VeloSectionHeader(
-                eyebrow = stringResource(R.string.home_explore_eyebrow),
-                title   = stringResource(R.string.home_explore_title),
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onViewAll = null
-            )
-            Spacer(Modifier.height(16.dp))
-            FeatureCardsRow(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                onOfflineClick    = { viewModel.playOfflineOnly() },
-                onTop100Click     = { viewModel.playTop100() },
-                onDiscoveryClick  = { viewModel.playDiscovery() },
-            )
-            Spacer(Modifier.height(36.dp))
-        }
+                    // ── Tus Playlists (servidor Navidrome) ────────────────────────────
+                    item {
+                        if (state.playlists.isNotEmpty()) {
+                            VeloSectionHeader(
+                                eyebrow = "Navidrome",
+                                title   = stringResource(R.string.home_playlists),
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                onViewAll = null
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            PlaylistCarousel(
+                                playlists = state.playlists,
+                                onPlaylistClick = { onPlaylistClick(it.id) }
+                            )
+                        }
+                    }
 
-        // ── Tus Playlists (servidor Navidrome) ────────────────────────────
-        item {
-            if (state.playlists.isNotEmpty()) {
-                VeloSectionHeader(
-                    eyebrow = "Navidrome",
-                    title   = stringResource(R.string.home_playlists),
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    onViewAll = null
-                )
-                Spacer(Modifier.height(16.dp))
-                PlaylistCarousel(
-                    playlists = state.playlists,
-                    onPlaylistClick = { onPlaylistClick(it.id) }
-                )
-            }
-        }
+                    // ── Explora ────────────────────────────────────────────────────────
+                    item {
+                        VeloSectionHeader(
+                            eyebrow = stringResource(R.string.home_explore_eyebrow),
+                            title   = stringResource(R.string.home_explore_title),
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onViewAll = null
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        FeatureCardsRow(
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                            onOfflineClick    = { viewModel.playOfflineOnly() },
+                            onTop100Click     = { viewModel.playTop100() },
+                            onDiscoveryClick  = { viewModel.playDiscovery() },
+                        )
+                        Spacer(Modifier.height(36.dp))
+                    }
                 }
             }
         }
