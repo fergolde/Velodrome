@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberRangeSliderState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -139,6 +140,10 @@ fun ExploreScreen(
             .fillMaxSize()
             .onGloballyPositioned { rootOrigin = it.boundsInWindow().topLeft },
     ) {
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = viewModel::refresh,
+        ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -342,6 +347,7 @@ fun ExploreScreen(
                     }
                 }
             }
+        }
         }
 
         // ── Desplegable anclado a la barra de búsqueda ─────────────────────────
