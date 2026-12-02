@@ -27,6 +27,14 @@ class ArtworkImagePolicyTest {
     }
 
     @Test
+    fun initialPrefetchCoversFirstPageAndClampsToItemCount() {
+        assertEquals(0..7, initialPrefetchIndices(itemCount = 20))
+        assertEquals(0..4, initialPrefetchIndices(itemCount = 5))
+        assertEquals(IntRange.EMPTY, initialPrefetchIndices(itemCount = 0))
+        assertEquals(IntRange.EMPTY, initialPrefetchIndices(itemCount = 20, count = 0))
+    }
+
+    @Test
     fun prefetchIndicesDoesNotReadPastEndOrCreateWorkForEmptyList() {
         assertEquals(IntRange.EMPTY, prefetchIndices(0, 3, itemCount = 4))
         assertEquals(IntRange.EMPTY, prefetchIndices(0, -1, itemCount = 10))
