@@ -57,7 +57,8 @@ class ArtistDetailViewModelTest {
     private val artistUseCases = ArtistUseCases(
         getArtist = getArtistUseCase,
         searchLocal = mockk(),
-        observeArtists = mockk()
+        observeArtists = mockk(),
+        getRandomLocalArtists = mockk()
     )
 
     private val trackUseCases = TrackUseCases(

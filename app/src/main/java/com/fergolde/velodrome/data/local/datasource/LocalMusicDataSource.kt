@@ -20,6 +20,8 @@ class LocalMusicDataSource @Inject constructor(
 
     suspend fun searchArtists(query: String): List<ArtistEntity> = artistDao.searchArtists(query)
 
+    suspend fun getRandomArtists(limit: Int): List<ArtistEntity> = artistDao.getRandomArtists(limit)
+
     fun observeArtistCount(): Flow<Int> = artistDao.observeArtistCount()
 
     suspend fun insertArtists(artists: List<ArtistEntity>) = artistDao.insertArtists(artists)

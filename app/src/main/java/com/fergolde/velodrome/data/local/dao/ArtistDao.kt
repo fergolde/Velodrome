@@ -27,6 +27,13 @@ interface ArtistDao {
     )
     suspend fun searchArtistsByPrefix(prefix: String, limit: Int): List<ArtistEntity>
 
+    /**
+     * Muestra aleatoria para Explore: una sola vez, sin colectar la tabla
+     * entera. El límite va como parámetro bound, nunca interpolado.
+     */
+    @Query("SELECT * FROM artists ORDER BY RANDOM() LIMIT :limit")
+    suspend fun getRandomArtists(limit: Int): List<ArtistEntity>
+
     @Upsert
     suspend fun insertArtists(artists: List<ArtistEntity>)
 

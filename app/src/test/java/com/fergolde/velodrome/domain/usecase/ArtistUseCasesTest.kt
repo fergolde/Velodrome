@@ -53,6 +53,14 @@ class ArtistUseCasesTest {
     }
 
     @Test
+    fun getRandomLocalArtists_delegatesToRepository() = runTest {
+        val local = GetRandomLocalArtistsUseCase(repository)
+        coEvery { repository.getRandomLocalArtists(20) } returns listOf(sampleArtist)
+        assertEquals(listOf(sampleArtist), local(20))
+        coVerify { repository.getRandomLocalArtists(20) }
+    }
+
+    @Test
     fun observeArtists_emitsFromRepo() = runTest {
         coEvery { repository.observeAllArtists() } returns flowOf(listOf(sampleArtist))
         val result = observeArtists().first()

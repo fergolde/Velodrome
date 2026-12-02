@@ -21,8 +21,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -163,17 +165,20 @@ class ExploreViewModel @Inject constructor(
 
     fun loadContent() {
         // Pintado instantáneo al volver al tab: el VM se recrea, la caché no.
-        val (cachedAlbums, cachedGenres, cachedAt) = memoryCache.snapshot()
-        if (cachedAlbums.isNotEmpty() || cachedGenres.isNotEmpty()) {
+        // El set se mantiene estable por proceso para pegar en Coil; la
+        // novedad la trae el pull-to-refresh.
+        val cached = memoryCache.snapshot()
+        if (cached.albums.isNotEmpty() || cached.artists.isNotEmpty() || cached.genres.isNotEmpty()) {
             _uiState.update {
                 it.copy(
-                    randomAlbums = cachedAlbums.ifEmpty { it.randomAlbums },
-                    genres = cachedGenres.ifEmpty { it.genres },
+                    randomAlbums = cached.albums.ifEmpty { it.randomAlbums },
+                    randomArtists = cached.artists.ifEmpty { it.randomArtists },
+                    genres = cached.genres.ifEmpty { it.genres },
                     isLoading = false
                 )
             }
         }
-        val cacheFresh = isExploreCacheFresh(cachedAt, System.currentTimeMillis())
+        val cacheFresh = isExploreCacheFresh(cached.fetchedAtMs, System.currentTimeMillis())
         viewModelScope.launch {
             try {
                 val minYear = albumUseCases.getMinYear()
@@ -183,15 +188,34 @@ class ExploreViewModel @Inject constructor(
             }
         }
 
+        // Artistas: muestra aleatoria SQL de un solo disparo. Nada de colectar
+        // la tabla entera ni re-mezclar en cada página de la sync.
         viewModelScope.launch {
-            // Artistas: colectamos el Flow local para reaccionar a la sync sin bloquear.
-            artistUseCases.observeArtists().collect { artists ->
-                _uiState.update {
-                    it.copy(
-                        randomArtists = artists.shuffled().take(20),
-                        isLoading = false
-                    )
+            if (cacheFresh && cached.artists.isNotEmpty()) return@launch
+            try {
+                val local = artistUseCases.getRandomLocalArtists(ARTISTS_RANDOM_SIZE)
+                if (local.isNotEmpty()) {
+                    memoryCache.storeArtists(local)
+                    _uiState.update { it.copy(randomArtists = local, isLoading = false) }
+                    return@launch
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // La muestra local es oportunista: el respaldo la cubre.
+            }
+            // Respaldo solo para el primer arranque con sync pendiente: espera
+            // la primera emisión no vacía en vez de dejar la sección vacía.
+            try {
+                val first = withTimeoutOrNull(ARTIST_FIRST_RUN_TIMEOUT_MS) {
+                    artistUseCases.observeArtists().first { it.isNotEmpty() }
+                }?.shuffled()?.take(ARTISTS_RANDOM_SIZE) ?: return@launch
+                memoryCache.storeArtists(first)
+                _uiState.update { it.copy(randomArtists = first, isLoading = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Sin artistas locales todavía: la sección muestra placeholders.
             }
         }
 
@@ -209,7 +233,7 @@ class ExploreViewModel @Inject constructor(
             } catch (_: Exception) {
                 // La muestra local es oportunista: si falla, el remoto la cubre.
             }
-            if (cacheFresh && cachedAlbums.isNotEmpty()) return@launch
+            if (cacheFresh && cached.albums.isNotEmpty()) return@launch
             albumUseCases.getRandomAlbums(size = ExploreViewModel.INITIAL_RANDOM_SIZE)
                 .onSuccess { albums ->
                     memoryCache.storeAlbums(albums)
@@ -221,7 +245,7 @@ class ExploreViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            if (cacheFresh && cachedGenres.isNotEmpty()) {
+            if (cacheFresh && cached.genres.isNotEmpty()) {
                 _uiState.update { it.copy(isLoading = false) }
                 return@launch
             }
@@ -255,6 +279,18 @@ class ExploreViewModel @Inject constructor(
                         memoryCache.storeGenres(genres)
                         _uiState.update { it.copy(genres = genres) }
                     }
+                // Los artistas también rotan con el refresh: re-sorteo local.
+                try {
+                    val artists = artistUseCases.getRandomLocalArtists(ARTISTS_RANDOM_SIZE)
+                    if (artists.isNotEmpty()) {
+                        memoryCache.storeArtists(artists)
+                        _uiState.update { it.copy(randomArtists = artists) }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Oportunista: se conserva lo visible.
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -354,5 +390,11 @@ class ExploreViewModel @Inject constructor(
     companion object {
         /** Tamaño inicial del carrusel: acorta datos + portadas críticas. */
         const val INITIAL_RANDOM_SIZE = 12
+
+        /** Artistas del carrusel: círculos chicos, 20 siguen siendo baratos. */
+        const val ARTISTS_RANDOM_SIZE = 20
+
+        /** Espera máxima a la primera sync en un arranque desde cero. */
+        const val ARTIST_FIRST_RUN_TIMEOUT_MS = 15_000L
     }
 }

@@ -13,6 +13,12 @@ interface ArtistRepository {
      * Observa todos los artists desde la base de datos local (offline-first).
      * Returns un Flow reactivo que emite actualizaciones.
      */
+    /**
+     * Muestra aleatoria de la BD local para pintar Explore al instante.
+     * Un solo disparo: no colecta la tabla entera ni re-mezcla en cada sync.
+     */
+    suspend fun getRandomLocalArtists(size: Int): List<Artist>
+
     fun observeAllArtists(): Flow<List<Artist>>
 
     /**

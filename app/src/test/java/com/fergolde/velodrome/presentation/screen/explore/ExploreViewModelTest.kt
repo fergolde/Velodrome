@@ -49,6 +49,7 @@ class ExploreViewModelTest {
         coEvery { albumUseCases.getRandomAlbums(10) } returns Result.success(emptyList())
         coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(emptyList())
         coEvery { albumUseCases.getRandomLocalAlbums(any()) } returns emptyList()
+        coEvery { artistUseCases.getRandomLocalArtists(any()) } returns emptyList()
         coEvery { albumUseCases.getGenres() } returns Result.success(emptyList())
         coEvery { albumUseCases.refreshGenres() } returns Result.success(emptyList())
         coEvery { artistUseCases.searchLocal(any()) } returns emptyList()
@@ -258,6 +259,7 @@ class ExploreViewModelTest {
     fun cachedContent_paintedInstantly() = runTest {
         val cache = ExploreMemoryCache()
         cache.storeAlbums(listOf(sampleAlbum))
+        cache.storeArtists(listOf(sampleArtist))
         cache.storeGenres(listOf("Rock"))
         coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(listOf(sampleAlbum))
 
@@ -265,8 +267,44 @@ class ExploreViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(sampleAlbum), vm.uiState.value.randomAlbums)
+        assertEquals(listOf(sampleArtist), vm.uiState.value.randomArtists)
         assertEquals(listOf("Rock"), vm.uiState.value.genres)
         assertFalse(vm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun localArtists_shownInstantlyWithoutCollecting() = runTest {
+        coEvery { artistUseCases.getRandomLocalArtists(20) } returns listOf(sampleArtist)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(sampleArtist), vm.uiState.value.randomArtists)
+    }
+
+    @Test
+    fun emptyLocalArtists_fallsBackToFirstFlowEmission() = runTest {
+        coEvery { artistUseCases.getRandomLocalArtists(20) } returns emptyList()
+        every { artistUseCases.observeArtists() } returns flowOf(listOf(sampleArtist))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(sampleArtist), vm.uiState.value.randomArtists)
+    }
+
+    @Test
+    fun refresh_rerollsLocalArtists() = runTest {
+        val rerolled = sampleArtist.copy(id = "fresh")
+        coEvery { artistUseCases.getRandomLocalArtists(20) } returns listOf(rerolled)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(rerolled), vm.uiState.value.randomArtists)
+        assertFalse(vm.uiState.value.isRefreshing)
     }
 
     @Test

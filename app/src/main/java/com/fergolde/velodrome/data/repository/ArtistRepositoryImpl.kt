@@ -31,6 +31,10 @@ class ArtistRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getRandomLocalArtists(size: Int): List<Artist> {
+        return localMusicDataSource.getRandomArtists(size.coerceAtLeast(1)).map { it.toDomain() }
+    }
+
     override fun getArtistsPaged(): PagingSource<Int, Artist> {
         return ArtistPagingSource(localMusicDataSource)
     }

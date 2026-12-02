@@ -28,9 +28,19 @@ class ObserveArtistsUseCase @Inject constructor(
     operator fun invoke(): Flow<List<Artist>> = repository.observeAllArtists()
 }
 
+/** Muestra aleatoria local de un solo disparo para el primer pintado de Explore. */
+class GetRandomLocalArtistsUseCase @Inject constructor(
+    private val repository: ArtistRepository
+) {
+    suspend operator fun invoke(size: Int): List<Artist> {
+        return repository.getRandomLocalArtists(size)
+    }
+}
+
 // ========== WRAPPER ==========
 class ArtistUseCases @Inject constructor(
     val getArtist: GetArtistUseCase,
     val searchLocal: SearchLocalArtistsUseCase,
-    val observeArtists: ObserveArtistsUseCase
+    val observeArtists: ObserveArtistsUseCase,
+    val getRandomLocalArtists: GetRandomLocalArtistsUseCase
 )
