@@ -63,7 +63,7 @@ class ExploreViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): ExploreViewModel {
+    private fun createViewModel(cache: ExploreMemoryCache = ExploreMemoryCache()): ExploreViewModel {
         return ExploreViewModel(
             albumUseCases,
             artistUseCases,
@@ -71,7 +71,8 @@ class ExploreViewModelTest {
             playerManager,
             smartRadioEngine,
             searchHistoryRepository,
-            searchSuggestionRepository
+            searchSuggestionRepository,
+            cache
         )
     }
 
@@ -250,6 +251,41 @@ class ExploreViewModelTest {
         assertEquals(listOf(remote), vm.uiState.value.randomAlbums)
         assertEquals(listOf("Rock"), vm.uiState.value.genres)
         assertFalse(vm.uiState.value.isRefreshing)
+    }
+
+    @Test
+    fun cachedContent_paintedInstantly() = runTest {
+        val cache = ExploreMemoryCache()
+        cache.storeAlbums(listOf(sampleAlbum))
+        cache.storeGenres(listOf("Rock"))
+        coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(listOf(sampleAlbum))
+
+        val vm = createViewModel(cache)
+        advanceUntilIdle()
+
+        assertEquals(listOf(sampleAlbum), vm.uiState.value.randomAlbums)
+        assertEquals(listOf("Rock"), vm.uiState.value.genres)
+        assertFalse(vm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun freshCache_skipsRemoteReload() = runTest {
+        val cache = ExploreMemoryCache()
+        cache.storeAlbums(listOf(sampleAlbum))
+        cache.storeGenres(listOf("Rock"))
+
+        val vm = createViewModel(cache)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { albumUseCases.getRandomAlbums(12) }
+    }
+
+    @Test
+    fun cacheFreshness_respectsTtl() {
+        assertFalse(isExploreCacheFresh(0L, 1_000L))
+        assertTrue(isExploreCacheFresh(1_000L, 1_000L + 10_000L))
+        assertFalse(isExploreCacheFresh(1_000L, 1_000L + EXPLORE_MEMORY_TTL_MS + 1))
+        assertFalse(isExploreCacheFresh(2_000L, 1_000L))
     }
 
     @Test

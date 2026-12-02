@@ -181,7 +181,7 @@ fun ExploreScreen(
                         snackbarHostState = snackbarHostState,
                     )
                 }
-            } else if (uiState.isLoading) {
+            } else if (uiState.isLoading && uiState.randomArtists.isEmpty() && uiState.randomAlbums.isEmpty() && uiState.genres.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -234,23 +234,32 @@ fun ExploreScreen(
                         onViewAll = onAlbumsViewAllClick,
                     )
                     Spacer(Modifier.height(16.dp))
-                    val albumsListState = rememberLazyListState()
-                    ArtworkPrefetcher(
-                        state = albumsListState,
-                        itemCount = uiState.randomAlbums.size,
-                        artworkIdAt = { uiState.randomAlbums[it].coverUrl },
-                        size = 130.dp,
-                    )
-                    LazyRow(
-                        state = albumsListState,
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        items(uiState.randomAlbums, key = { it.id }) { album ->
-                            VeloAlbumCard(
-                                album = album,
-                                onClick = { onAlbumClick(album.id) },
-                            )
+                    if (uiState.randomAlbums.isEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(6) { AlbumCardPlaceholder() }
+                        }
+                    } else {
+                        val albumsListState = rememberLazyListState()
+                        ArtworkPrefetcher(
+                            state = albumsListState,
+                            itemCount = uiState.randomAlbums.size,
+                            artworkIdAt = { uiState.randomAlbums[it].coverUrl },
+                            size = 130.dp,
+                        )
+                        LazyRow(
+                            state = albumsListState,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(uiState.randomAlbums, key = { it.id }) { album ->
+                                VeloAlbumCard(
+                                    album = album,
+                                    onClick = { onAlbumClick(album.id) },
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(36.dp))
@@ -646,6 +655,23 @@ fun ArtistsCarousel(
         items(artists, key = { it.id }) { artist ->
             VeloArtistCircle(artist = artist, onClick = { onArtistClick(artist) })
         }
+    }
+}
+
+/** Esqueleto del carrusel de álbumes mientras carga la sección. */
+@Composable
+private fun AlbumCardPlaceholder() {
+    Column(modifier = Modifier.width(130.dp)) {
+        Box(
+            Modifier
+                .size(130.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(VeloPalette.Bg4)
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.width(90.dp).height(12.dp).background(VeloPalette.Bg4.copy(alpha = .5f)))
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.width(60.dp).height(10.dp).background(VeloPalette.Bg4.copy(alpha = .5f)))
     }
 }
 

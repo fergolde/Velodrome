@@ -35,7 +35,8 @@ class ExploreViewModel @Inject constructor(
     private val playerManager: PlayerManager,
     private val smartRadioEngine: SmartRadioEngine,
     private val searchHistoryRepository: SearchHistoryRepository,
-    private val searchSuggestionRepository: SearchSuggestionRepository
+    private val searchSuggestionRepository: SearchSuggestionRepository,
+    private val memoryCache: ExploreMemoryCache
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExploreUiState())
@@ -161,6 +162,18 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun loadContent() {
+        // Pintado instantáneo al volver al tab: el VM se recrea, la caché no.
+        val (cachedAlbums, cachedGenres, cachedAt) = memoryCache.snapshot()
+        if (cachedAlbums.isNotEmpty() || cachedGenres.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    randomAlbums = cachedAlbums.ifEmpty { it.randomAlbums },
+                    genres = cachedGenres.ifEmpty { it.genres },
+                    isLoading = false
+                )
+            }
+        }
+        val cacheFresh = isExploreCacheFresh(cachedAt, System.currentTimeMillis())
         viewModelScope.launch {
             try {
                 val minYear = albumUseCases.getMinYear()
@@ -196,8 +209,10 @@ class ExploreViewModel @Inject constructor(
             } catch (_: Exception) {
                 // La muestra local es oportunista: si falla, el remoto la cubre.
             }
+            if (cacheFresh && cachedAlbums.isNotEmpty()) return@launch
             albumUseCases.getRandomAlbums(size = ExploreViewModel.INITIAL_RANDOM_SIZE)
                 .onSuccess { albums ->
+                    memoryCache.storeAlbums(albums)
                     _uiState.update { it.copy(randomAlbums = albums, isLoading = false) }
                 }
                 .onFailure {
@@ -206,8 +221,13 @@ class ExploreViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            if (cacheFresh && cachedGenres.isNotEmpty()) {
+                _uiState.update { it.copy(isLoading = false) }
+                return@launch
+            }
             albumUseCases.getGenres()
                 .onSuccess { genres ->
+                    memoryCache.storeGenres(genres)
                     _uiState.update { it.copy(genres = genres, isLoading = false) }
                 }
                 .onFailure {
@@ -227,10 +247,12 @@ class ExploreViewModel @Inject constructor(
             try {
                 albumUseCases.getRandomAlbums(size = INITIAL_RANDOM_SIZE)
                     .onSuccess { albums ->
+                        memoryCache.storeAlbums(albums)
                         _uiState.update { it.copy(randomAlbums = albums) }
                     }
                 albumUseCases.getGenres()
                     .onSuccess { genres ->
+                        memoryCache.storeGenres(genres)
                         _uiState.update { it.copy(genres = genres) }
                     }
             } catch (e: kotlinx.coroutines.CancellationException) {
