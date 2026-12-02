@@ -250,7 +250,7 @@ class ExploreViewModel @Inject constructor(
                         memoryCache.storeAlbums(albums)
                         _uiState.update { it.copy(randomAlbums = albums) }
                     }
-                albumUseCases.getGenres()
+                albumUseCases.refreshGenres()
                     .onSuccess { genres ->
                         memoryCache.storeGenres(genres)
                         _uiState.update { it.copy(genres = genres) }

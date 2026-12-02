@@ -28,6 +28,15 @@ class GetGenresUseCase @Inject constructor(
     }
 }
 
+/** Refresco forzado de géneros para el pull-to-refresh (salta la caché TTL). */
+class RefreshGenresUseCase @Inject constructor(
+    private val repository: AlbumRepository
+) {
+    suspend operator fun invoke(): Result<List<String>> {
+        return repository.refreshGenres()
+    }
+}
+
 class GetRecentlyPlayedAlbumsUseCase @Inject constructor(
     private val repository: AlbumRepository
 ) {
@@ -93,6 +102,7 @@ class AlbumUseCases @Inject constructor(
     val getRecentlyPlayedAlbums: GetRecentlyPlayedAlbumsUseCase,
     val getRandomAlbums: GetRandomAlbumsUseCase,
     val getRandomLocalAlbums: GetRandomLocalAlbumsUseCase,
+    val refreshGenres: RefreshGenresUseCase,
     val getAlbum: GetAlbumUseCase,
     val searchLocal: SearchLocalAlbumsUseCase,
     val getMinYear: GetMinYearUseCase,

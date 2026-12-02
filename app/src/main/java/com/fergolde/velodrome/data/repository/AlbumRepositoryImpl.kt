@@ -21,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class AlbumRepositoryImpl @Inject constructor(
     private val api: NavidromeApi,
-    private val localMusicDataSource: LocalMusicDataSource
+    private val localMusicDataSource: LocalMusicDataSource,
+    private val genreCache: GenreCache? = null
 ) : AlbumRepository {
 
     override fun getAlbumsPaged(): PagingSource<Int, Album> {
@@ -111,11 +112,27 @@ class AlbumRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getGenres(): Result<List<String>> {
+        genreCache?.readFresh()?.takeUnless { it.isEmpty() }?.let { return Result.success(it) }
+        return fetchAndStoreGenres()
+    }
+
+    override suspend fun refreshGenres(): Result<List<String>> {
+        return fetchAndStoreGenres()
+    }
+
+    /** Trae géneros de red y los deja guardados para la próxima visita. */
+    private suspend fun fetchAndStoreGenres(): Result<List<String>> {
         return runCatchingWithCancellation {
             val response = api.getGenres()
             response.requireOk()
             val genres = response.response.genres?.genres ?: emptyList()
             genres.mapNotNull { it.value ?: it.name }
+        }.onSuccess { genres ->
+            try {
+                genreCache?.save(genres)
+            } catch (_: Exception) {
+                // La caché es oportunista: si falla el guardado, igual se devuelve la red.
+            }
         }
     }
 

@@ -30,6 +30,11 @@ interface AlbumRepository {
     suspend fun getGenres(): Result<List<String>>
 
     /**
+     * Fuerza la red para géneros y actualiza la caché (pull-to-refresh).
+     */
+    suspend fun refreshGenres(): Result<List<String>>
+
+    /**
      * Busca albums en la base de datos local por título o nombre de artista.
      * Uso: búsqueda reactiva con flatMapLatest en el ViewModel.
      */

@@ -50,6 +50,7 @@ class ExploreViewModelTest {
         coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(emptyList())
         coEvery { albumUseCases.getRandomLocalAlbums(any()) } returns emptyList()
         coEvery { albumUseCases.getGenres() } returns Result.success(emptyList())
+        coEvery { albumUseCases.refreshGenres() } returns Result.success(emptyList())
         coEvery { artistUseCases.searchLocal(any()) } returns emptyList()
         coEvery { albumUseCases.searchLocal(any()) } returns emptyList()
         every { searchHistoryRepository.observeHistory() } returns flowOf(emptyList())
@@ -241,7 +242,7 @@ class ExploreViewModelTest {
     fun refresh_fetchesRemoteRandomAndGenres() = runTest {
         val remote = sampleAlbum.copy(id = "remote")
         coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(listOf(remote))
-        coEvery { albumUseCases.getGenres() } returns Result.success(listOf("Rock"))
+        coEvery { albumUseCases.refreshGenres() } returns Result.success(listOf("Rock"))
 
         val vm = createViewModel()
         advanceUntilIdle()
