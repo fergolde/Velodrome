@@ -27,6 +27,13 @@ interface AlbumDao {
     )
     suspend fun searchAlbumsByPrefix(prefix: String, limit: Int): List<AlbumEntity>
 
+    /**
+     * Muestra aleatoria local para Explore: instantánea y offline.
+     * El límite va como parámetro bound, nunca interpolado.
+     */
+    @Query("SELECT * FROM albums ORDER BY RANDOM() LIMIT :limit")
+    suspend fun getRandomAlbums(limit: Int): List<AlbumEntity>
+
     @Upsert
     suspend fun insertAlbums(albums: List<AlbumEntity>)
 

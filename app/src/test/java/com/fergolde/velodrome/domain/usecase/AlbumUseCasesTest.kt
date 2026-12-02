@@ -89,6 +89,14 @@ class AlbumUseCasesTest {
     }
 
     @Test
+    fun getRandomLocalAlbums_delegatesToRepository() = runTest {
+        val local = GetRandomLocalAlbumsUseCase(repository)
+        coEvery { repository.getRandomLocalAlbums(12) } returns listOf(sampleAlbum)
+        assertEquals(listOf(sampleAlbum), local(12))
+        coVerify { repository.getRandomLocalAlbums(12) }
+    }
+
+    @Test
     fun getAlbum_success() = runTest {
         coEvery { repository.getAlbum("1") } returns Result.success(sampleAlbum)
         val result = getAlbum("1")

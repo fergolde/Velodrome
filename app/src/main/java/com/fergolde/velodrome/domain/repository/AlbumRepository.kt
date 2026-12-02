@@ -21,6 +21,12 @@ interface AlbumRepository {
     suspend fun getTopAlbums(size: Int = 20): Result<List<Album>>
     suspend fun getRecentlyPlayedAlbums(size: Int = 20): Result<List<Album>>
     suspend fun getRandomAlbums(size: Int = 20): Result<List<Album>>
+
+    /**
+     * Muestra aleatoria de la BD local para pintar Explore al instante.
+     * Nunca hace red; el frescor remoto lo da el pull-to-refresh.
+     */
+    suspend fun getRandomLocalAlbums(size: Int): List<Album>
     suspend fun getGenres(): Result<List<String>>
 
     /**

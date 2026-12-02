@@ -44,6 +44,15 @@ class GetRandomAlbumsUseCase @Inject constructor(
     }
 }
 
+/** Muestra aleatoria local para el primer pintado de Explore, sin red. */
+class GetRandomLocalAlbumsUseCase @Inject constructor(
+    private val repository: AlbumRepository
+) {
+    suspend operator fun invoke(size: Int): List<Album> {
+        return repository.getRandomLocalAlbums(size)
+    }
+}
+
 class GetAlbumUseCase @Inject constructor(
     private val repository: AlbumRepository
 ) {
@@ -83,6 +92,7 @@ class AlbumUseCases @Inject constructor(
     val getGenres: GetGenresUseCase,
     val getRecentlyPlayedAlbums: GetRecentlyPlayedAlbumsUseCase,
     val getRandomAlbums: GetRandomAlbumsUseCase,
+    val getRandomLocalAlbums: GetRandomLocalAlbumsUseCase,
     val getAlbum: GetAlbumUseCase,
     val searchLocal: SearchLocalAlbumsUseCase,
     val getMinYear: GetMinYearUseCase,

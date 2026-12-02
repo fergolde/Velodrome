@@ -182,9 +182,21 @@ class ExploreViewModel @Inject constructor(
             }
         }
 
-        // Álbumes siguen desde API (son endpoints específicos: random, latest...)
+        // Álbumes: primero la muestra local (instantánea y offline) y después
+        // el refresco remoto para traer novedad. El tamaño inicial es 12 para
+        // acortar el camino crítico de datos + portadas.
         viewModelScope.launch {
-            albumUseCases.getRandomAlbums(size = 20)
+            try {
+                val local = albumUseCases.getRandomLocalAlbums(ExploreViewModel.INITIAL_RANDOM_SIZE)
+                if (local.isNotEmpty()) {
+                    _uiState.update { it.copy(randomAlbums = local, isLoading = false) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // La muestra local es oportunista: si falla, el remoto la cubre.
+            }
+            albumUseCases.getRandomAlbums(size = ExploreViewModel.INITIAL_RANDOM_SIZE)
                 .onSuccess { albums ->
                     _uiState.update { it.copy(randomAlbums = albums, isLoading = false) }
                 }
@@ -201,6 +213,33 @@ class ExploreViewModel @Inject constructor(
                 .onFailure {
                     _uiState.update { it.copy(isLoading = false) }
                 }
+        }
+    }
+
+    /**
+     * Refresco manual (pull-to-refresh): trae novedad remota sin vaciar lo
+     * que ya se muestra, para no provocar parpadeos.
+     */
+    fun refresh() {
+        if (_uiState.value.isRefreshing) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true) }
+            try {
+                albumUseCases.getRandomAlbums(size = INITIAL_RANDOM_SIZE)
+                    .onSuccess { albums ->
+                        _uiState.update { it.copy(randomAlbums = albums) }
+                    }
+                albumUseCases.getGenres()
+                    .onSuccess { genres ->
+                        _uiState.update { it.copy(genres = genres) }
+                    }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // El refresh es oportunista: se conserva lo visible.
+            } finally {
+                _uiState.update { it.copy(isRefreshing = false) }
+            }
         }
     }
 
@@ -288,5 +327,10 @@ class ExploreViewModel @Inject constructor(
 
     fun onYearRangeSelected(range: IntRange?) {
         _uiState.update { it.copy(selectedYearRange = range) }
+    }
+
+    companion object {
+        /** Tamaño inicial del carrusel: acorta datos + portadas críticas. */
+        const val INITIAL_RANDOM_SIZE = 12
     }
 }

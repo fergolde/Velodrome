@@ -26,7 +26,9 @@ data class ExploreUiState(
     val searchHistory: List<String> = emptyList(),
     val minYear: Int = 0, // Will be loaded from DB
     val currentYear: Int = Calendar.getInstance().get(Calendar.YEAR),
-    val selectedYearRange: IntRange? = null
+    val selectedYearRange: IntRange? = null,
+    /** Pull-to-refresh en curso: no tapa la lista, solo el indicador superior. */
+    val isRefreshing: Boolean = false
 )
 
 @Immutable

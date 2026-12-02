@@ -47,6 +47,8 @@ class ExploreViewModelTest {
         coEvery { artistUseCases.observeArtists() } returns flowOf(emptyList())
         coEvery { albumUseCases.getRandomAlbums(20) } returns Result.success(emptyList())
         coEvery { albumUseCases.getRandomAlbums(10) } returns Result.success(emptyList())
+        coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(emptyList())
+        coEvery { albumUseCases.getRandomLocalAlbums(any()) } returns emptyList()
         coEvery { albumUseCases.getGenres() } returns Result.success(emptyList())
         coEvery { artistUseCases.searchLocal(any()) } returns emptyList()
         coEvery { albumUseCases.searchLocal(any()) } returns emptyList()
@@ -209,6 +211,45 @@ class ExploreViewModelTest {
         vm.onAddTrackToQueue(sampleTrack)
 
         verify { playerManager.addToQueue(sampleTrack) }
+    }
+
+    @Test
+    fun localRandomAlbums_shownInstantlyWhenRemoteFails() = runTest {
+        coEvery { albumUseCases.getRandomLocalAlbums(12) } returns listOf(sampleAlbum)
+        coEvery { albumUseCases.getRandomAlbums(12) } returns Result.failure(IllegalStateException("sin red"))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(sampleAlbum), vm.uiState.value.randomAlbums)
+    }
+
+    @Test
+    fun remoteRandomAlbums_replaceLocalOnSuccess() = runTest {
+        val remote = sampleAlbum.copy(id = "remote")
+        coEvery { albumUseCases.getRandomLocalAlbums(12) } returns listOf(sampleAlbum)
+        coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(listOf(remote))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(remote), vm.uiState.value.randomAlbums)
+    }
+
+    @Test
+    fun refresh_fetchesRemoteRandomAndGenres() = runTest {
+        val remote = sampleAlbum.copy(id = "remote")
+        coEvery { albumUseCases.getRandomAlbums(12) } returns Result.success(listOf(remote))
+        coEvery { albumUseCases.getGenres() } returns Result.success(listOf("Rock"))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(remote), vm.uiState.value.randomAlbums)
+        assertEquals(listOf("Rock"), vm.uiState.value.genres)
+        assertFalse(vm.uiState.value.isRefreshing)
     }
 
     @Test

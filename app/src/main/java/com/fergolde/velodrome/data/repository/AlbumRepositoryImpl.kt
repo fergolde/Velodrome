@@ -97,6 +97,10 @@ class AlbumRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getRandomLocalAlbums(size: Int): List<Album> {
+        return localMusicDataSource.getRandomAlbums(size.coerceAtLeast(1)).map { it.toDomain() }
+    }
+
     private suspend fun getAllAlbumsFromServer(offset: Int, size: Int): Result<List<Album>> {
         return runCatchingWithCancellation {
             val response = api.getAlbumList2(type = "alphabeticalByName", size = size, offset = offset)

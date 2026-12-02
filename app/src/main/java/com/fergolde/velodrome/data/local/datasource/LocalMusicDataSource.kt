@@ -31,6 +31,8 @@ class LocalMusicDataSource @Inject constructor(
 
     suspend fun searchAlbums(query: String): List<AlbumEntity> = albumDao.searchAlbums(query)
 
+    suspend fun getRandomAlbums(limit: Int): List<AlbumEntity> = albumDao.getRandomAlbums(limit)
+
     suspend fun getAlbumCount(): Int = albumDao.getAlbumCount()
 
     fun observeAlbumCount(): Flow<Int> = albumDao.observeAlbumCount()
