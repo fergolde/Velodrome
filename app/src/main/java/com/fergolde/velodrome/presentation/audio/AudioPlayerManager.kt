@@ -167,7 +167,7 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to connect MediaController", error)
+                Log.e(TAG, "Unable to connect MediaController: ${LogSanitizer.sanitizeForLog(error)}")
             }
         }, MoreExecutors.directExecutor())
         observeServerDataResets()
@@ -502,7 +502,7 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to connect MediaController", error)
+                Log.e(TAG, "Unable to connect MediaController: ${LogSanitizer.sanitizeForLog(error)}")
             }
             return
         }
@@ -514,7 +514,7 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to connect MediaController", error)
+                Log.e(TAG, "Unable to connect MediaController: ${LogSanitizer.sanitizeForLog(error)}")
             }
         }, MoreExecutors.directExecutor())
     }
