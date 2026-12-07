@@ -16,6 +16,7 @@ import com.fergolde.velodrome.data.local.queue.QueueSnapshot
 import com.fergolde.velodrome.data.local.queue.QueueSnapshotStore
 import com.fergolde.velodrome.data.local.queue.toDto
 import com.fergolde.velodrome.data.local.queue.toDomain
+import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.util.CredentialsManager
 import com.fergolde.velodrome.util.LogSanitizer
@@ -24,6 +25,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +58,40 @@ internal fun adjustedCurrentIndex(current: Int, from: Int, to: Int): Int = when 
     from > current && to <= current -> current + 1
     else -> current
 }
+
+/**
+ * Etiqueta de log propia: un fallo de disco en la cola no se confunde con los
+ * errores de conexión del MediaController.
+ */
+private const val QUEUE_IO_TAG = "QueuePersistence"
+
+/**
+ * Aísla la E/S de la cola persistida para que un fallo de disco no tumbe el
+ * proceso.
+ *
+ * DataStore lanza [java.io.IOException] (y otras excepciones de almacenamiento)
+ * cuando el fichero no se puede leer o escribir. Sin captura, esa excepción
+ * escapa de la corrutina que persiste la cola y, al no haber nadie a quien
+ * reportarla, se convierte en una excepción no capturada que mata el proceso en
+ * mitad de la reproducción.
+ *
+ * Se registra el fallo saneado y se devuelve `null`: la reproducción continúa
+ * sin persistencia y el siguiente evento de cola vuelve a intentar el guardado.
+ * [CancellationException] se relanza siempre, porque tragarla rompería la
+ * concurrencia estructurada: el borrado seguiría corriendo después de vaciar la
+ * cola y el guardado seguiría vivo después de cerrar el scope.
+ *
+ * @param operation nombre de la operación que se estaba ejecutando (save, load,
+ *   clear) para que el log diga qué falló.
+ */
+internal suspend inline fun <T> runQueueIoGuarded(
+    operation: String,
+    block: () -> T,
+): T? = runCatchingWithCancellation { block() }
+    .onFailure { error ->
+        Log.e(QUEUE_IO_TAG, "Queue I/O failed during $operation: ${LogSanitizer.sanitizeForLog(error)}")
+    }
+    .getOrNull()
 
 @Singleton
 class AudioPlayerManager @OptIn(UnstableApi::class)
@@ -95,7 +131,16 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
-    private val playerScope = CoroutineScope(Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+    /**
+     * Red de seguridad del scope: pese a que toda la E/S de la cola pasa por
+     * [runQueueIoGuarded], una corrutina que escape con excepción no debe
+     * derribar el proceso (este scope vive tanto como la app).
+     */
+    private val playerScope = CoroutineScope(
+        Dispatchers.Main + kotlinx.coroutines.SupervisorJob() + CoroutineExceptionHandler { _, error ->
+            Log.e(TAG, "playerScope uncaught: ${LogSanitizer.sanitizeForLog(error)}")
+        }
+    )
     @Volatile
     private var loadMoreCallback: (() -> Unit)? = null
     private val retryAttempts = mutableMapOf<String, Int>()
@@ -294,13 +339,16 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             withContext(Dispatchers.IO) {
                 val tracks = _playlist.value
                 if (tracks.isNotEmpty()) {
-                    queueSnapshotStore.save(
-                        QueueSnapshot(
-                            tracks = tracks.map { it.toDto() },
-                            currentIndex = _currentIndex.value.coerceIn(0, tracks.lastIndex),
-                            positionMs = positionMs
+                    // Un disco lleno o ilegible no puede cortar la reproducción.
+                    runQueueIoGuarded("save") {
+                        queueSnapshotStore.save(
+                            QueueSnapshot(
+                                tracks = tracks.map { it.toDto() },
+                                currentIndex = _currentIndex.value.coerceIn(0, tracks.lastIndex),
+                                positionMs = positionMs
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -310,13 +358,15 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
     private fun clearPersistedQueue() {
         persistDirty = false
         persistJob?.cancel()
-        playerScope.launch { queueSnapshotStore.clear() }
+        // El borrado es best-effort: si el disco falla, la cola en memoria ya está vacía.
+        playerScope.launch { runQueueIoGuarded("clear") { queueSnapshotStore.clear() } }
     }
 
     /** Hydrates the UI states from the stored snapshot; MediaController stays untouched. */
     private fun restoreQueueMetadata() {
         playerScope.launch {
-            val snapshot = queueSnapshotStore.load() ?: return@launch
+            // Sin snapshot legible simplemente no hay nada que restaurar.
+            val snapshot = runQueueIoGuarded("load") { queueSnapshotStore.load() } ?: return@launch
             if (snapshot.tracks.isEmpty()) return@launch
             pendingRestore = snapshot
             val index = snapshot.currentIndex.coerceIn(0, snapshot.tracks.lastIndex)
