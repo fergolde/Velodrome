@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -82,7 +83,7 @@ class SyncLibraryWorker @AssistedInject constructor(
 
                 val latestResult = albumRepository.getLatestAlbums(50)
                 if (latestResult.isFailure) {
-                    return@withContext classifyError(latestResult.exceptionOrNull())
+                    return@withContext classifySyncError(latestResult.exceptionOrNull())
                 }
 
                 val latestAlbums = latestResult.getOrNull() ?: emptyList()
@@ -114,10 +115,10 @@ class SyncLibraryWorker @AssistedInject constructor(
                 val albumsResult = albumsDeferred.await()
 
                 if (artistsResult.isFailure) {
-                    return@coroutineScope classifyError(artistsResult.exceptionOrNull())
+                    return@coroutineScope classifySyncError(artistsResult.exceptionOrNull())
                 }
                 if (albumsResult.isFailure) {
-                    return@coroutineScope classifyError(albumsResult.exceptionOrNull())
+                    return@coroutineScope classifySyncError(albumsResult.exceptionOrNull())
                 }
 
                 settingsRepository.setLastSyncOffset(0)
@@ -129,7 +130,7 @@ class SyncLibraryWorker @AssistedInject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            classifyError(e)
+            classifySyncError(e)
         }
     }
 
@@ -184,15 +185,22 @@ class SyncLibraryWorker @AssistedInject constructor(
                 )
         }
     }
+}
 
-    private fun classifyError(e: Throwable?): Result {
-        return when (e) {
-            is HttpException if e.code() == 401 -> Result.failure()
-            is HttpException if e.code() == 403 -> Result.failure()
-            is SocketTimeoutException -> Result.retry()
-            is UnknownHostException -> Result.retry()
-            is HttpException -> Result.failure()
-            else -> Result.retry()
-        }
-    }
+/**
+ * Traduce un error de sincronización al resultado que WorkManager debe aplicar.
+ *
+ * Es una función pura de nivel superior, sin estado ni dependencias de Android, para
+ * poder fijar la política de reintento con tests JVM: las credenciales rechazadas
+ * (401/403) y el resto de errores HTTP no se reintentan; los fallos de transporte
+ * (timeout, DNS, IO) y los desconocidos sí. Un fallo sin excepción también se
+ * reintenta.
+ */
+internal fun classifySyncError(e: Throwable?): ListenableWorker.Result = when (e) {
+    is HttpException if e.code() == 401 -> ListenableWorker.Result.failure()
+    is HttpException if e.code() == 403 -> ListenableWorker.Result.failure()
+    is SocketTimeoutException -> ListenableWorker.Result.retry()
+    is UnknownHostException -> ListenableWorker.Result.retry()
+    is HttpException -> ListenableWorker.Result.failure()
+    else -> ListenableWorker.Result.retry()
 }
