@@ -2,10 +2,13 @@ package com.fergolde.velodrome.presentation.components
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 
 /**
@@ -50,6 +53,16 @@ fun detailsContentMaxWidth(widthSizeClass: WindowWidthSizeClass): Dp =
     if (widthSizeClass == WindowWidthSizeClass.Compact) Dp.Infinity else DetailsContentMaxWidth
 
 /**
+ * Clase de ancho de ventana que corresponde a un tamaño de ventana (S1).
+ *
+ * Es una función pura a propósito: los cortes (600dp y 840dp) los fija Material
+ * y el test de JVM los fija aquí, sin necesidad de una Activity ni de Compose.
+ */
+@OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+internal fun windowWidthSizeClassFor(size: DpSize): WindowWidthSizeClass =
+    WindowSizeClass.calculateFromSize(size).widthSizeClass
+
+/**
  * Clase de ancho de ventana vigente, leída desde la composición (S1).
  *
  * La Activity anfitriona se toma del `CompositionLocal` [LocalActivity], que es
@@ -57,17 +70,23 @@ fun detailsContentMaxWidth(widthSizeClass: WindowWidthSizeClass): Dp =
  * `Context` ni un `WindowSizeClass` por parámetro. Sin Activity (previews y
  * tests) se asume `Compact`, el layout del teléfono, que es el que no cambia.
  *
- * No usa `remember`: `calculateWindowSizeClass` ya es `@Composable` y se
- * recalcula solo cuando la composición se invalida por cambio de tamaño, así
- * que memorizarlo solo agregaría una clave que mantener.
+ * El tamaño sale de [LocalWindowInfo], que Compose ya publica como estado de
+ * snapshot y solo cambia cuando la ventana cambia de tamaño. Ese tamaño se mide
+ * con `WindowMetricsCalculator`, igual que `calculateWindowSizeClass`, pero
+ * `calculateWindowSizeClass` es `@Composable` y consultaba las métricas en cada
+ * recomposición; leerlo de [LocalWindowInfo] y memorizar la clase por tamaño
+ * evita esa consulta y mantiene el mismo resultado.
  */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun currentWindowWidthSizeClass(): WindowWidthSizeClass {
     val activity = LocalActivity.current
-    return if (activity == null) {
-        WindowWidthSizeClass.Compact
-    } else {
-        calculateWindowSizeClass(activity).widthSizeClass
+    val windowSize = LocalWindowInfo.current.containerDpSize
+    return remember(activity, windowSize) {
+        if (activity == null) {
+            WindowWidthSizeClass.Compact
+        } else {
+            windowWidthSizeClassFor(windowSize)
+        }
     }
 }

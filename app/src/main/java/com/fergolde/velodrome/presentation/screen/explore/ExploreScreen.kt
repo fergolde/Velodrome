@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,6 +100,7 @@ import com.fergolde.velodrome.presentation.screen.home.AlbumCover
 import com.fergolde.velodrome.presentation.screen.home.ArtistAvatar
 import com.fergolde.velodrome.presentation.screen.home.ArtworkPrefetcher
 import com.fergolde.velodrome.presentation.screen.home.VeloAlbumCard
+import com.fergolde.velodrome.presentation.screen.home.VeloListItemTypes
 import com.fergolde.velodrome.ui.theme.DmSansFontFamily
 import com.fergolde.velodrome.ui.theme.SyneFontFamily
 import com.fergolde.velodrome.ui.theme.VeloPalette
@@ -105,6 +108,88 @@ import com.fergolde.velodrome.util.formatDuration
 import kotlin.math.roundToInt
 
 // ─── SCREEN ──────────────────────────────────────────────────────────────────
+
+/** Secciones de la lista heterogénea de Explore, en orden de aparición. */
+internal enum class ExploreSection {
+    Search,
+    SearchResults,
+    Loading,
+    Empty,
+    Artists,
+    Albums,
+    Genres,
+    Years,
+    Play,
+}
+
+/**
+ * Key estable de cada sección de Explore.
+ *
+ * La lista cambia de forma según la query y el estado de carga; con key propia
+ * cada cambio de bloque no obliga a recomponer los bloques de debajo.
+ */
+internal fun exploreSectionKey(section: ExploreSection): String = when (section) {
+    ExploreSection.Search -> "explore-search-bar"
+    ExploreSection.SearchResults -> "explore-search-results"
+    ExploreSection.Loading -> "explore-loading"
+    ExploreSection.Empty -> "explore-empty"
+    ExploreSection.Artists -> "explore-artists"
+    ExploreSection.Albums -> "explore-albums"
+    ExploreSection.Genres -> "explore-genres"
+    ExploreSection.Years -> "explore-years"
+    ExploreSection.Play -> "explore-play"
+}
+
+/** Content type de cada sección de Explore, para reutilizar slots de igual forma. */
+internal fun exploreSectionContentType(section: ExploreSection): String = when (section) {
+    ExploreSection.Search -> "explore-section-search-bar"
+    ExploreSection.SearchResults -> "explore-section-results"
+    ExploreSection.Loading -> "explore-section-feedback"
+    ExploreSection.Empty -> "explore-section-feedback"
+    ExploreSection.Artists -> "explore-section-carousel"
+    ExploreSection.Albums -> "explore-section-carousel"
+    ExploreSection.Genres -> "explore-section-grid"
+    ExploreSection.Years -> "explore-section-years"
+    ExploreSection.Play -> "explore-section-play"
+}
+
+/** Item de sección con key y content type estables, en vez de `item { }` posicional. */
+private fun LazyListScope.exploreSection(
+    section: ExploreSection,
+    content: @Composable LazyItemScope.() -> Unit,
+) = item(
+    key = exploreSectionKey(section),
+    contentType = exploreSectionContentType(section),
+    content = content,
+)
+
+/**
+ * True cuando Explore no tiene nada del catálogo que mostrar.
+ *
+ * Artistas, álbumes y géneros: la misma regla decide el spinner y el mensaje de
+ * vacío, que antes repetían la condición dos veces en la composición.
+ */
+internal fun exploreContentIsEmpty(uiState: ExploreUiState): Boolean =
+    uiState.randomArtists.isEmpty() &&
+        uiState.randomAlbums.isEmpty() &&
+        uiState.genres.isEmpty()
+
+/**
+ * Posición inicial del slider de años a partir del estado del filtro.
+ *
+ * Devuelve `null` cuando todavía no hay años reales (`minYear` sin cargar): en
+ * ese caso el slider conserva la posición que ya tenía. Con rango elegido
+ * refleja ese rango; sin rango, cubre todos los años disponibles.
+ */
+internal fun yearSliderPosition(
+    minYear: Int,
+    currentYear: Int,
+    selectedRange: IntRange?,
+): ClosedFloatingPointRange<Float>? {
+    if (minYear <= 0) return null
+    val range = selectedRange ?: (minYear..currentYear)
+    return range.first.toFloat()..range.last.toFloat()
+}
 
 @Composable
 fun ExploreScreen(
@@ -115,6 +200,8 @@ fun ExploreScreen(
     onAlbumClick: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Una sola regla para el spinner y para el mensaje de vacío.
+    val contentEmpty = exploreContentIsEmpty(uiState)
     // S1: la cantidad de chips de género por fila sigue el ancho de ventana, ya
     // resuelto por el helper compartido.
     val widthSizeClass = currentWindowWidthSizeClass()
@@ -152,7 +239,7 @@ fun ExploreScreen(
             contentPadding = PaddingValues(bottom = VeloListBottomClearance),
         ) {
             // ── Screen title + search bar ──────────────────────────────────────
-            item {
+            exploreSection(ExploreSection.Search) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp)) {
                     VeloSearchBar(
                         query = uiState.searchQuery,
@@ -171,7 +258,7 @@ fun ExploreScreen(
             // El historial y las sugerencias ya no son bloques fijos de la lista:
             // se pintan en el desplegable anclado a la barra (más abajo).
             if (uiState.searchQuery.isNotBlank()) {
-                item {
+                exploreSection(ExploreSection.SearchResults) {
                     SearchResultsView(
                         searchQuery     = uiState.searchQuery,
                         searchResults   = uiState.searchResults,
@@ -186,8 +273,8 @@ fun ExploreScreen(
                         snackbarHostState = snackbarHostState,
                     )
                 }
-            } else if (uiState.isLoading && uiState.randomArtists.isEmpty() && uiState.randomAlbums.isEmpty() && uiState.genres.isEmpty()) {
-                item {
+            } else if (uiState.isLoading && contentEmpty) {
+                exploreSection(ExploreSection.Loading) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,8 +284,8 @@ fun ExploreScreen(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
-            } else if (uiState.randomArtists.isEmpty() && uiState.randomAlbums.isEmpty() && uiState.genres.isEmpty()) {
-                item {
+            } else if (contentEmpty) {
+                exploreSection(ExploreSection.Empty) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,7 +302,7 @@ fun ExploreScreen(
                 }
             } else {
                 // ── Artists carousel ───────────────────────────────────────────
-                item {
+                exploreSection(ExploreSection.Artists) {
                     VeloSectionHeader(
                         eyebrow  = stringResource(R.string.explore_artists_discover),
                         title    = stringResource(R.string.explore_artists),
@@ -231,7 +318,7 @@ fun ExploreScreen(
                 }
 
                 // ── Albums carousel ────────────────────────────────────────────
-                item {
+                exploreSection(ExploreSection.Albums) {
                     VeloSectionHeader(
                         eyebrow  = stringResource(R.string.nav_explore),
                         title    = stringResource(R.string.explore_random_albums),
@@ -244,7 +331,7 @@ fun ExploreScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            items(6) { AlbumCardPlaceholder() }
+                            items(6, contentType = { VeloListItemTypes.Placeholder }) { AlbumCardPlaceholder() }
                         }
                     } else {
                         val albumsListState = rememberLazyListState()
@@ -259,7 +346,11 @@ fun ExploreScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            items(uiState.randomAlbums, key = { it.id }) { album ->
+                            items(
+                                uiState.randomAlbums,
+                                key = { it.id },
+                                contentType = { VeloListItemTypes.Album },
+                            ) { album ->
                                 VeloAlbumCard(
                                     album = album,
                                     onClick = { onAlbumClick(album.id) },
@@ -271,7 +362,7 @@ fun ExploreScreen(
                 }
 
                 // ── Genres ────────────────────────────────────────────────────
-                item {
+                exploreSection(ExploreSection.Genres) {
                     VeloSectionHeader(
                         eyebrow  = stringResource(R.string.explore_all_genres),
                         title    = stringResource(R.string.explore_genres),
@@ -289,7 +380,7 @@ fun ExploreScreen(
                 }
 
                 // ── Year slider ───────────────────────────────────────────────
-                item {
+                exploreSection(ExploreSection.Years) {
                     VeloYearFilter(
                         minYear      = uiState.minYear,
                         currentYear  = uiState.currentYear,
@@ -301,7 +392,7 @@ fun ExploreScreen(
                 }
 
                 // ── Play button ───────────────────────────────────────────────
-                item {
+                exploreSection(ExploreSection.Play) {
                     val hasGenres    = uiState.selectedGenres.isNotEmpty()
                     val hasYearRange = uiState.selectedYearRange != null
 
@@ -642,7 +733,7 @@ fun ArtistsCarousel(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(6) { ArtistPlaceholder() }
+            items(6, contentType = { VeloListItemTypes.Placeholder }) { ArtistPlaceholder() }
         }
         return
     }
@@ -658,7 +749,7 @@ fun ArtistsCarousel(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(artists, key = { it.id }) { artist ->
+        items(artists, key = { it.id }, contentType = { VeloListItemTypes.Artist }) { artist ->
             VeloArtistCircle(artist = artist, onClick = { onArtistClick(artist) })
         }
     }
@@ -786,7 +877,10 @@ fun VeloGenreGrid(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        genres.chunked(columnCount).forEach { row ->
+        // `chunked` asigna listas nuevas en cada recomposición: se memoriza por
+        // contenido y columnas, que son sus dos únicas entradas.
+        val rows = remember(genres, columnCount) { genres.chunked(columnCount) }
+        rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -861,12 +955,11 @@ fun VeloYearFilter(
         mutableStateOf(minYear.toFloat()..currentYear.toFloat())
     }
 
-    LaunchedEffect(minYear) {
-        if (minYear > 0) {
-            sliderPosition = selectedRange?.let {
-                it.first.toFloat()..it.last.toFloat()
-            } ?: (minYear.toFloat()..currentYear.toFloat())
-        }
+    // Las tres entradas del rango son claves: si cambia el año actual o llega un
+    // rango elegido con los límites reales, el slider se resincroniza. Sin
+    // `currentYear` ni `selectedRange` se quedaba con la posición vieja.
+    LaunchedEffect(minYear, currentYear, selectedRange) {
+        yearSliderPosition(minYear, currentYear, selectedRange)?.let { sliderPosition = it }
     }
 
     val isFiltered = selectedRange != null &&
@@ -1036,7 +1129,11 @@ fun SearchResultsView(
                         SearchResultLabel(stringResource(R.string.explore_artists))
                         Spacer(Modifier.height(12.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(searchResults.artists.take(10), key = { it.id }) { artist ->
+                            items(
+                                searchResults.artists.take(10),
+                                key = { it.id },
+                                contentType = { VeloListItemTypes.Artist },
+                            ) { artist ->
                                 VeloArtistCircle(artist = artist, onClick = { onArtistClick(artist.id) })
                             }
                         }
@@ -1048,7 +1145,11 @@ fun SearchResultsView(
                         SearchResultLabel(stringResource(R.string.artist_detail_albums))
                         Spacer(Modifier.height(12.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(searchResults.albums.take(10), key = { it.id }) { album ->
+                            items(
+                                searchResults.albums.take(10),
+                                key = { it.id },
+                                contentType = { VeloListItemTypes.Album },
+                            ) { album ->
                                 VeloAlbumCard(album = album, artSize = 110.dp, onClick = { onAlbumClick(album.id) })
                             }
                         }
@@ -1061,14 +1162,18 @@ fun SearchResultsView(
                         Spacer(Modifier.height(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             searchResults.tracks.take(25).forEach { track ->
-                                VeloTrackRow(
-                                    track = track,
-                                    onClick = { onPlayTrackClick(track) },
-                                    onLongClick = {
-                                        selectedTrack = track
-                                        showOptions = true
-                                    },
-                                )
+                                // Key por track: al cambiar los resultados, cada fila
+                                // conserva su estado si el track sigue en la lista.
+                                key(track.id) {
+                                    VeloTrackRow(
+                                        track = track,
+                                        onClick = { onPlayTrackClick(track) },
+                                        onLongClick = {
+                                            selectedTrack = track
+                                            showOptions = true
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

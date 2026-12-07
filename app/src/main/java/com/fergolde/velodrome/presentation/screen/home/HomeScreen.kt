@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,6 +41,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,18 +70,111 @@ import kotlin.time.Duration.Companion.milliseconds
 
 // ─── SCREEN ──────────────────────────────────────────────────────────────────
 
+/**
+ * Content types de los items que se repiten en las listas perezosas.
+ *
+ * Las listas de esta app son heterogéneas: en la misma `LazyColumn` conviven
+ * carruseles, chips, botones y filas de feedback. Declarar el `contentType` le
+ * permite a Compose reutilizar la composición de un item que sale de pantalla
+ * para otro de la misma forma, en vez de componerlo de cero. Los valores son
+ * constantes para que el test de JVM pueda verificar que son únicos y no vacíos.
+ */
+internal object VeloListItemTypes {
+    const val Album = "velo-item-album"
+    const val Playlist = "velo-item-playlist"
+    const val Artist = "velo-item-artist"
+    const val Track = "velo-item-track"
+    const val Placeholder = "velo-item-placeholder"
+    const val Feedback = "velo-item-feedback"
+}
+
+/** Secciones de la lista heterogénea del Home, en orden de aparición. */
+internal enum class HomeSection {
+    Shuffle,
+    NewArrivals,
+    RecentlyPlayed,
+    MostPlayed,
+    Playlists,
+    Explore,
+}
+
+/**
+ * Key estable de cada sección del Home.
+ *
+ * Sin key, la `LazyColumn` identifica los items por posición y cualquier
+ * sección que aparezca o desaparezca (las playlists) recompone a todas las que
+ * están debajo. Son constantes únicas a propósito: el test de JVM lo verifica.
+ */
+internal fun homeSectionKey(section: HomeSection): String = when (section) {
+    HomeSection.Shuffle -> "home-shuffle"
+    HomeSection.NewArrivals -> "home-new-arrivals"
+    HomeSection.RecentlyPlayed -> "home-recently-played"
+    HomeSection.MostPlayed -> "home-most-played"
+    HomeSection.Playlists -> "home-playlists"
+    HomeSection.Explore -> "home-explore"
+}
+
+/**
+ * Content type de cada sección del Home.
+ *
+ * Los tres carruseles de álbumes comparten tipo porque tienen la misma forma de
+ * item: así Compose puede reutilizar el slot entre ellos.
+ */
+internal fun homeSectionContentType(section: HomeSection): String = when (section) {
+    HomeSection.Shuffle -> "home-section-shuffle"
+    HomeSection.NewArrivals,
+    HomeSection.RecentlyPlayed,
+    HomeSection.MostPlayed -> "home-section-album-carousel"
+    HomeSection.Playlists -> "home-section-playlist-carousel"
+    HomeSection.Explore -> "home-section-feature-cards"
+}
+
+/** Item de sección con key y content type estables, en vez de `item { }` posicional. */
+private fun LazyListScope.homeSection(
+    section: HomeSection,
+    content: @Composable LazyItemScope.() -> Unit,
+) = item(
+    key = homeSectionKey(section),
+    contentType = homeSectionContentType(section),
+    content = content,
+)
+
+/**
+ * True cuando ninguna sección del Home tiene contenido.
+ *
+ * Regla pura: las cinco listas vacías. El estado de carga no cuenta, porque el
+ * screen decide el spinner antes que el mensaje de vacío.
+ */
+internal fun homeContentIsEmpty(uiState: HomeUiState): Boolean =
+    uiState.latestAlbums.isEmpty() &&
+        uiState.randomAlbums.isEmpty() &&
+        uiState.topAlbums.isEmpty() &&
+        uiState.recentlyPlayedAlbums.isEmpty() &&
+        uiState.playlists.isEmpty()
+
+/**
+ * Estado derivado de [homeContentIsEmpty] sobre el estado de la pantalla.
+ *
+ * `derivedStateOf` recalcula cuando cambia el `HomeUiState` pero solo invalida
+ * la composición cuando cambia el booleano: llegar a Home no recompone por cada
+ * actualización del ViewModel, solo cuando el resultado deja de ser el mismo.
+ * El origen se recibe como [State] para leerlo dentro del derivado; capturar el
+ * valor por delegado dejaría el cálculo congelado en el primer valor.
+ */
+internal fun homeContentIsEmptyState(uiState: State<HomeUiState>): State<Boolean> =
+    derivedStateOf { homeContentIsEmpty(uiState.value) }
+
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
     onAlbumClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val isContentEmpty = state.latestAlbums.isEmpty() &&
-            state.randomAlbums.isEmpty() &&
-            state.topAlbums.isEmpty() &&
-            state.recentlyPlayedAlbums.isEmpty() &&
-            state.playlists.isEmpty()
+    val uiState = viewModel.uiState.collectAsStateWithLifecycle()
+    // Derivado, no un valor calculado en cada recomposición: leerlo desde el
+    // delegado solo invalida el `when` cuando el booleano cambia de verdad.
+    val isContentEmpty by remember(uiState) { homeContentIsEmptyState(uiState) }
+    val state = uiState.value
 
     Box(
         modifier = Modifier
@@ -112,7 +209,7 @@ fun HomeScreen(
                 ) {
 
                     // ── Shuffle button ─────────────────────────────────────────────────
-                    item {
+                    homeSection(HomeSection.Shuffle) {
                         ShuffleButton(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
                             onShuffle = { viewModel.playShuffle() }
@@ -121,7 +218,7 @@ fun HomeScreen(
                     }
 
                     // ── Recién Añadidos ────────────────────────────────────────────────
-                    item {
+                    homeSection(HomeSection.NewArrivals) {
                         VeloSectionHeader(
                             eyebrow = stringResource(R.string.home_new_arrivals),
                             title   = stringResource(R.string.home_recently_added),
@@ -147,7 +244,7 @@ fun HomeScreen(
                     }
 */
                     // ── Recientemente Reproducidos ─────────────────────────────────────
-                    item {
+                    homeSection(HomeSection.RecentlyPlayed) {
                         VeloSectionHeader(
                             eyebrow = stringResource(R.string.home_just_for_you),
                             title   = stringResource(R.string.home_recently_played),
@@ -160,7 +257,7 @@ fun HomeScreen(
                     }
 
                     // ── Más Reproducidos ───────────────────────────────────────────────
-                    item {
+                    homeSection(HomeSection.MostPlayed) {
                         VeloSectionHeader(
                             eyebrow = stringResource(R.string.home_your_favorites),
                             title   = stringResource(R.string.home_most_played),
@@ -173,7 +270,7 @@ fun HomeScreen(
                     }
 
                     // ── Tus Playlists (servidor Navidrome) ────────────────────────────
-                    item {
+                    homeSection(HomeSection.Playlists) {
                         if (state.playlists.isNotEmpty()) {
                             VeloSectionHeader(
                                 eyebrow = "Navidrome",
@@ -190,7 +287,7 @@ fun HomeScreen(
                     }
 
                     // ── Explora ────────────────────────────────────────────────────────
-                    item {
+                    homeSection(HomeSection.Explore) {
                         VeloSectionHeader(
                             eyebrow = stringResource(R.string.home_explore_eyebrow),
                             title   = stringResource(R.string.home_explore_title),
@@ -289,7 +386,7 @@ fun AlbumCarousel(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(albums, key = { it.id }) { album ->
+        items(albums, key = { it.id }, contentType = { VeloListItemTypes.Album }) { album ->
             VeloAlbumCard(
                 album = album,
                 artSize = artSize,
@@ -450,7 +547,7 @@ fun PlaylistCarousel(
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(playlists, key = { it.id }) { playlist ->
+        items(playlists, key = { it.id }, contentType = { VeloListItemTypes.Playlist }) { playlist ->
             PlaylistCard(
                 playlist = playlist,
                 onClick = { onPlaylistClick(playlist) },

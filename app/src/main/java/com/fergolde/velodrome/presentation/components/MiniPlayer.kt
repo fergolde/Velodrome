@@ -29,6 +29,16 @@ import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.presentation.screen.home.AlbumCover
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * Avance de la barra de progreso del mini-player, de 0 a 1.
+ *
+ * Es una función pura para que el test de JVM fije la aritmética sin Compose.
+ * Sin duración conocida (track nulo o duración 0) el progreso es 0, igual que
+ * antes de aislar la lectura de la posición.
+ */
+internal fun progressFraction(positionMs: Long, durationSec: Int): Float =
+    if (durationSec > 0) (positionMs / 1000).toInt().toFloat() / durationSec.toFloat() else 0f
+
 @Composable
 fun MiniPlayer(
     modifier: Modifier = Modifier,
@@ -40,14 +50,6 @@ fun MiniPlayer(
     onNextClick: () -> Unit = {},
     onPreviousClick: () -> Unit = {}
 ) {
-    // Collected here (leaf) instead of at the app root: the 1Hz position updates
-    // only recompose this component, and stop entirely when it is not composed.
-    val currentPosition by positionFlow.collectAsStateWithLifecycle()
-    val positionSec = (currentPosition / 1000).toInt()
-    val progress = if (currentTrack != null && currentTrack.durationSec > 0)
-        positionSec.toFloat() / currentTrack.durationSec.toFloat()
-    else 0f
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -156,20 +158,43 @@ fun MiniPlayer(
                 }
             }
 
-            // Barra de progreso integrada en la parte inferior del contenedor
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
+            // Barra de progreso integrada en la parte inferior del contenedor.
+            // La posición se recoge dentro de la barra: llega a 1 Hz y solo
+            // recompone esta hoja, no la portada, el título ni los controles.
+            MiniPlayerProgressBar(
+                positionFlow = positionFlow,
+                durationSec = currentTrack?.durationSec ?: 0,
+            )
         }
+    }
+}
+
+/**
+ * Barra de progreso del mini-player.
+ *
+ * Se lleva la lectura de [positionFlow] a este composable hoja para que la
+ * actualización periódica de la posición (1 Hz) invalide solo este nodo. El
+ * resto del mini-player se recompone únicamente cuando cambia el track o el
+ * estado de reproducción.
+ */
+@Composable
+private fun MiniPlayerProgressBar(
+    positionFlow: StateFlow<Long>,
+    durationSec: Int,
+) {
+    val currentPosition by positionFlow.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progressFraction(currentPosition, durationSec))
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.primary)
+        )
     }
 }

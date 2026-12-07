@@ -57,6 +57,7 @@ import com.fergolde.velodrome.presentation.components.adaptiveGridColumns
 import com.fergolde.velodrome.presentation.components.currentWindowWidthSizeClass
 import com.fergolde.velodrome.presentation.screen.home.AlbumCover
 import com.fergolde.velodrome.presentation.screen.home.ArtworkPrefetcher
+import com.fergolde.velodrome.presentation.screen.home.VeloListItemTypes
 import com.fergolde.velodrome.ui.theme.DmSansFontFamily
 
 /**
@@ -81,10 +82,13 @@ fun AlbumsScreen(
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     // S1: las columnas salen del ancho de ventana, ya resuelto por el helper
-    // compartido.
+    // compartido. `GridCells.Fixed` se memoriza por clase de ancho: es un valor
+    // estable y su identidad no tiene por qué cambiar en cada recomposición.
     val widthSizeClass = currentWindowWidthSizeClass()
     val gridState = rememberLazyGridState()
-    val gridColumns = GridCells.Fixed(albumGridColumns(widthSizeClass))
+    val gridColumns = remember(widthSizeClass) {
+        GridCells.Fixed(albumGridColumns(widthSizeClass))
+    }
 
     Box(
         modifier = Modifier
@@ -115,7 +119,11 @@ fun AlbumsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(uiState.searchResults, key = { it.id }) { album ->
+                            items(
+                                uiState.searchResults,
+                                key = { it.id },
+                                contentType = { VeloListItemTypes.Album },
+                            ) { album ->
                                 AlbumGridCard(
                                     album = album,
                                     onClick = { onAlbumClick(album) },
@@ -171,7 +179,8 @@ fun AlbumsScreen(
                         ) {
                             items(
                                 count = pagedAlbums.itemCount,
-                                key = pagedAlbums.itemKey { it.id }
+                                key = pagedAlbums.itemKey { it.id },
+                                contentType = { VeloListItemTypes.Album },
                             ) { index ->
                                 val album = pagedAlbums[index]
                                 if (album != null) {
@@ -188,7 +197,7 @@ fun AlbumsScreen(
 
                             pagedAlbums.apply {
                                 when (loadState.append) {
-                                    is LoadState.Loading -> item {
+                                    is LoadState.Loading -> item(contentType = VeloListItemTypes.Feedback) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -204,7 +213,7 @@ fun AlbumsScreen(
 
                                     is LoadState.Error -> {
                                         val error = (loadState.append as LoadState.Error).error
-                                        item {
+                                        item(contentType = VeloListItemTypes.Feedback) {
                                             PagingErrorMessage(
                                                 message = error.localizedMessage ?: stringResource(R.string.error_loading),
                                                 onRetry = { pagedAlbums.retry() },
