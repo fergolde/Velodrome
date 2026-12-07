@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +51,7 @@ import androidx.paging.compose.itemKey
 import com.fergolde.velodrome.R
 import com.fergolde.velodrome.domain.model.Artist
 import com.fergolde.velodrome.presentation.components.UniversalOptionsSheet
+import com.fergolde.velodrome.presentation.components.VeloErrorWithRetry
 import com.fergolde.velodrome.presentation.components.VeloSearchBar
 import com.fergolde.velodrome.presentation.components.adaptiveGridColumns
 import com.fergolde.velodrome.presentation.components.currentWindowWidthSizeClass
@@ -135,9 +134,13 @@ fun ArtistsScreen(
                         }
                     }
 
+                    // El error de refresh usa el bloque compartido de
+                    // GlobalScaffold: antes había una copia privada aquí y
+                    // otra en AlbumsScreen. El padding pasa de 20dp a los
+                    // 24dp del compartido (diferencia mínima, unificado).
                     pagedArtists.loadState.refresh is LoadState.Error -> {
                         val error = (pagedArtists.loadState.refresh as LoadState.Error).error
-                        PagingErrorMessage(
+                        VeloErrorWithRetry(
                             message = error.localizedMessage ?: stringResource(R.string.error_loading),
                             onRetry = { pagedArtists.retry() },
                             modifier = Modifier.fillMaxSize()
@@ -206,7 +209,7 @@ fun ArtistsScreen(
                                     is LoadState.Error -> {
                                         val error = (loadState.append as LoadState.Error).error
                                         item {
-                                            PagingErrorMessage(
+                                            VeloErrorWithRetry(
                                                 message = error.localizedMessage ?: stringResource(R.string.error_loading),
                                                 onRetry = { pagedArtists.retry() },
                                                 modifier = Modifier.fillMaxWidth()
@@ -263,40 +266,6 @@ fun ArtistsScreen(
                     }
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun PagingErrorMessage(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontFamily = DmSansFontFamily,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-        ) {
-            Text(
-                text = stringResource(R.string.retry),
-                fontFamily = DmSansFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            )
         }
     }
 }
