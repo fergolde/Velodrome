@@ -18,6 +18,7 @@ import com.fergolde.velodrome.data.local.queue.toDto
 import com.fergolde.velodrome.data.local.queue.toDomain
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.util.CredentialsManager
+import com.fergolde.velodrome.util.LogSanitizer
 import com.fergolde.velodrome.util.ServerDataResetNotifier
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -183,7 +184,12 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
                 val controller = mediaController ?: return
                 val trackId = controller.currentMediaItem?.mediaId ?: "unknown"
                 val attempts = retryAttempts[trackId] ?: 0
-                Log.e(TAG, "Playback failed track=$trackId code=${error.errorCodeName}", error)
+                // La causa del fallo de reproducción suele ser la URL con u/t/s: se registra saneada.
+                Log.e(
+                    TAG,
+                    "Playback failed track=$trackId code=${error.errorCodeName}: " +
+                        LogSanitizer.sanitizeForLog(error)
+                )
 
                 if (attempts == 0) {
                     retryAttempts[trackId] = 1
@@ -391,7 +397,7 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to prepare playlist", error)
+                Log.e(TAG, "Unable to prepare playlist: ${LogSanitizer.sanitizeForLog(error)}")
             }
             return
         }
@@ -404,7 +410,11 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.e(TAG, "Unable to connect MediaController for playlist", error)
+                Log.e(
+                    TAG,
+                    "Unable to connect MediaController for playlist: " +
+                        LogSanitizer.sanitizeForLog(error)
+                )
             }
         }, MoreExecutors.directExecutor())
     }

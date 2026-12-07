@@ -7,6 +7,7 @@ import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.usecase.AlbumUseCases
 import com.fergolde.velodrome.domain.usecase.TrackUseCases
 import com.fergolde.velodrome.presentation.player.PlayerManager
+import com.fergolde.velodrome.util.LogSanitizer
 import com.fergolde.velodrome.util.ServerDataResetNotifier
 import kotlinx.coroutines.*
 import javax.inject.Inject
@@ -487,7 +488,9 @@ class SmartRadioEngine @Inject constructor(
             }
 
             if (attempt == MAX_FETCH_ATTEMPTS - 1) {
-                Log.w(TAG, "Track fetch failed after retries", result.exceptionOrNull())
+                val failure = result.exceptionOrNull()
+                // El mensaje del error de red arrastra la URL con u/t/s: se registra saneado.
+                Log.w(TAG, "Track fetch failed after retries: ${LogSanitizer.sanitizeForLog(failure)}")
             } else {
                 delay((RETRY_DELAY_MS * (attempt + 1)).milliseconds)
             }
