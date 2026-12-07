@@ -34,10 +34,16 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Es una función pura para que el test de JVM fije la aritmética sin Compose.
  * Sin duración conocida (track nulo o duración 0) el progreso es 0, igual que
- * antes de aislar la lectura de la posición.
+ * antes de aislar la lectura de la posición. El resultado se acota a 0..1
+ * porque [androidx.compose.foundation.layout.fillMaxWidth] lanza con fracciones
+ * fuera de ese rango.
  */
 internal fun progressFraction(positionMs: Long, durationSec: Int): Float =
-    if (durationSec > 0) (positionMs / 1000).toInt().toFloat() / durationSec.toFloat() else 0f
+    if (durationSec > 0) {
+        ((positionMs / 1000).toInt().toFloat() / durationSec.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
 @Composable
 fun MiniPlayer(

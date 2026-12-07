@@ -246,6 +246,15 @@ class ComposeStabilityTest {
         assertEquals(0f, progressFraction(positionMs = 0, durationSec = 120), 0.0001f)
     }
 
+    @Test
+    fun `el progreso se acota entre 0 y 1`() {
+        // Una posición que supera la duración no puede pedirle a fillMaxWidth
+        // una fracción mayor que 1.
+        assertEquals(1f, progressFraction(positionMs = 240_000, durationSec = 120), 0.0001f)
+        // Una posición negativa tampoco puede producir una fracción negativa.
+        assertEquals(0f, progressFraction(positionMs = -5_000, durationSec = 120), 0.0001f)
+    }
+
     private fun artist() = com.fergolde.velodrome.domain.model.Artist(
         id = "ar1",
         name = "Artista",
