@@ -321,7 +321,9 @@ fun ArtistGridCard(artist: Artist, onClick: () -> Unit = {}, onLongClick: () -> 
         ) {
             ArtistAvatar(
                 coverArtId = artist.coverUrl,
-                contentDescription = artist.name,
+                // El nombre ya se pinta como texto debajo: el avatar es
+                // decorativo y no debe repetirlo al lector de pantalla.
+                contentDescription = null,
                 size = 96.dp
             )
             Spacer(modifier = Modifier.height(10.dp))

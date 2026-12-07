@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.onSizeChanged
@@ -97,6 +100,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
@@ -108,6 +112,7 @@ import android.content.res.Configuration
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.presentation.components.SharedBottomNavigationBar
 import com.fergolde.velodrome.presentation.components.VeloSheetShape
+import com.fergolde.velodrome.presentation.components.touchTargetSize
 import com.fergolde.velodrome.presentation.screen.home.AlbumCover
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -281,8 +286,11 @@ fun PlayerScreen(
                         onRepeatClick = { viewModel.toggleRepeat() }
                     )
                     Spacer(modifier = Modifier.weight(1f))
+                    // El chip reserva su propia área táctil de 48 dp centrando la
+                    // píldora de 32 dp, así que el hueco inferior de 8 dp que
+                    // aportaba el Spacer ahora sale de ese centrado: la píldora
+                    // queda en el mismo sitio.
                     QueueChip(onClick = { showQueue = true })
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -551,15 +559,14 @@ fun PlaybackControls(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Shuffle
-        IconButton(onClick = onShuffleClick) {
-            Icon(
-                Icons.Outlined.Shuffle,
-                contentDescription = stringResource(R.string.player_shuffle),
-                tint = if (isShuffleEnabled) MaterialTheme.colorScheme.primary 
-                       else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(22.dp)
-            )
-        }
+        PlaybackToggle(
+            icon = Icons.Outlined.Shuffle,
+            checked = isShuffleEnabled,
+            contentDescription = stringResource(R.string.player_shuffle),
+            tint = if (isShuffleEnabled) MaterialTheme.colorScheme.primary
+                   else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            onClick = onShuffleClick
+        )
 
         // Previous
         IconButton(
@@ -594,15 +601,67 @@ fun PlaybackControls(
         }
 
         // Repeat
-        IconButton(onClick = onRepeatClick) {
-            Icon(
-                Icons.Outlined.Repeat,
-                contentDescription = stringResource(R.string.player_repeat),
-                tint = if (isRepeatEnabled) MaterialTheme.colorScheme.primary 
-                       else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(22.dp)
+        PlaybackToggle(
+            icon = Icons.Outlined.Repeat,
+            checked = isRepeatEnabled,
+            contentDescription = stringResource(R.string.player_repeat),
+            tint = if (isRepeatEnabled) MaterialTheme.colorScheme.primary
+                   else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            onClick = onRepeatClick
+        )
+    }
+}
+
+/** Tamaño del dibujo de los conmutadores de reproducción; el área táctil no. */
+val PlaybackToggleIconSize: Dp = 22.dp
+
+/**
+ * Conmutador de reproducción (aleatorio / repetir).
+ *
+ * `toggleable` no es cosmético: publica en la semántica que el control es un
+ * conmutador y cuál es su estado, así que un lector de pantalla anuncia
+ * "Aleatorio, activado/desactivado" en vez de un botón sin estado. El texto del
+ * estado lo aporta la plataforma (cadenas del sistema): a propósito no se añade
+ * `stateDescription`, porque eso exigiría cadenas nuevas en `strings.xml` y
+ * `values-en/strings.xml` para decir lo mismo. La caja de
+ * 48 dp es la misma área táctil que ya medía el `IconButton`, y el dibujo sigue
+ * en [PlaybackToggleIconSize]: el diseño no cambia.
+ *
+ * @param icon icono del control; se pinta sin descripción propia para que el
+ *   lector de pantalla anuncie una sola vez la etiqueta del conmutador.
+ * @param checked estado actual del conmutador.
+ * @param contentDescription nombre de la acción, sin la palabra de estado: esa
+ *   la aporta la semántica del propio `toggleable`.
+ * @param tint color del icono, que ya distingue encendido y apagado.
+ */
+@Composable
+private fun PlaybackToggle(
+    icon: ImageVector,
+    checked: Boolean,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(touchTargetSize(PlaybackToggleIconSize))
+            .clip(CircleShape)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = { onClick() },
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple()
             )
-        }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(PlaybackToggleIconSize)
+        )
     }
 }
 
@@ -642,33 +701,51 @@ fun PlayPauseButton(
 
 // ─── Queue Chip ────────────────────────────────────────────────────────────────
 
+/**
+ * Altura de la píldora del chip de cola. Es el tamaño visible y no cambia: el
+ * área táctil se resuelve aparte, en [touchTargetSize].
+ */
+val QueueChipVisualHeight: Dp = 32.dp
+
 @Composable
 fun QueueChip(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        //shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.height(32.dp)
+    // La píldora dibuja 32 dp, pero el dedo necesita 48: el contenedor reserva el
+    // área táctil mínima y centra el chip dentro, así se ve igual y el hueco
+    // inferior que antes daba el Spacer sale ahora de ese centrado.
+    Box(
+        modifier = Modifier
+            .height(touchTargetSize(QueueChipVisualHeight))
+            .clickable(
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Surface(
+            //shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.height(QueueChipVisualHeight)
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.player_next_up).uppercase(),
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.QueueMusic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.player_next_up).uppercase(),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp
+                )
+            }
         }
     }
 }

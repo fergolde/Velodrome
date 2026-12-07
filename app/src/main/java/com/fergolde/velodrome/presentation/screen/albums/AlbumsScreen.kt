@@ -317,7 +317,9 @@ fun AlbumGridCard(album: Album, onClick: () -> Unit = {}, onLongClick: () -> Uni
             ) {
                 AlbumCover(
                     coverArtId = album.coverUrl,
-                    contentDescription = album.title,
+                    // El título ya se pinta como texto debajo: la portada es
+                    // decorativa y no debe repetirlo al lector de pantalla.
+                    contentDescription = null,
                     size = 200.dp,
                     cornerRadius = 8.dp,
                     modifier = Modifier.fillMaxSize()
