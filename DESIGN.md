@@ -129,7 +129,9 @@ Lima senal sobre noche. Neutros tintados del mundo mas un acento.
 
 ## Layout
 
-Modelo compacto con barra inferior de 3 destinos (Home/Explore/Settings) en telefono; en expanded pasar a rail o drawer, nunca la bottom-bar estirada. Escala inline 4/8/12/16/20/24/32dp, sin `dimens.xml`. Pantallas con columna a 20dp horizontal y 24dp entre bloques (Settings). Player con cover de 320dp alto y ritmo vertical marcado. Sin `WindowWidthSizeClass` detectado: el soporte tablet es deuda.
+Modelo compacto con barra inferior de 3 destinos (Home/Explore/Settings) en telefono; en expanded la navegacion sigue pendiente de rail o drawer, nunca la bottom-bar estirada. Escala inline 4/8/12/16/20/24/32dp, sin `dimens.xml`. Pantallas con columna a 20dp horizontal y 24dp entre bloques (Settings). Player con cover de 320dp alto y ritmo vertical marcado.
+
+`WindowWidthSizeClass` si se usa, a traves de `presentation/components/AdaptiveLayout.kt`: `currentWindowWidthSizeClass()` lee la clase vigente desde `LocalWindowInfo` (memorizada por tamano; sin Activity asume `Compact`), `adaptiveGridColumns(compact, medium, expanded)` decide las columnas de cada grilla y `detailsContentMaxWidth()` acota la columna de los detalles a `880dp` fuera de `Compact`. Los cortes 600dp/840dp son los de Material y estan fijados por test JVM. Deuda real: la navegacion no cambia por clase de ancho, y no hay alto (`WindowHeightSizeClass`) ni postura plegable.
 
 ## Elevation & Depth
 

@@ -126,6 +126,37 @@ Consejo: activa la **Radio Inteligente** desde cualquier canción (mantén pulsa
 
 ---
 
+## 🛠️ Compilación y desarrollo
+
+Requisitos: JDK 21, SDK de Android (compileSdk/targetSdk en `app/build.gradle.kts`) y
+`local.properties` con `sdk.dir`.
+
+```bash
+./gradlew :app:testDebugUnitTest   # tests JVM
+./gradlew :app:lintDebug           # lint bloqueante (abortOnError)
+./gradlew :app:assembleDebug       # APK debug
+./gradlew :app:assembleRelease     # APK release firmado
+```
+
+### Firma del release
+
+`assembleRelease` firma con `Fernando.jks` y minifica (`isMinifyEnabled` +
+`isShrinkResources`). Las credenciales salen de `keystore.properties` en la raíz
+del proyecto o, con prioridad, de las variables de entorno `STORE_PASSWORD`,
+`KEY_ALIAS` y `KEY_PASSWORD`. Ni el keystore ni `keystore.properties` se
+commitean: están en `.gitignore`.
+
+### Integración continua
+
+- `.github/workflows/ci.yml`: en cada push y pull request a `master` ejecuta
+  `:app:testDebugUnitTest`, `:app:lintDebug` y `:app:assembleDebug` con JDK 21.
+- `.github/workflows/release.yml`: al empujar un tag `v*` decodifica el secreto
+  `KEYSTORE_BASE64` a `Fernando.jks`, corre los tests, construye
+  `:app:assembleRelease` con `STORE_PASSWORD`/`KEY_ALIAS`/`KEY_PASSWORD` y publica
+  el APK en una GitHub Release.
+
+---
+
 ## 🎯 Filosofía del proyecto
 
 Velodrome nace con una idea sencilla:
