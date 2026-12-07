@@ -183,6 +183,10 @@ class ExploreViewModel @Inject constructor(
             try {
                 val minYear = albumUseCases.getMinYear()
                 _uiState.update { it.copy(minYear = if (minYear > 0) minYear else 1950, isLoading = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelar la pantalla no es un fallo de datos: propagamos para
+                // no pintar el año de respaldo en un ViewModel ya cancelado.
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(minYear = 1950, isLoading = false) }
             }

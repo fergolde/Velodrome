@@ -148,7 +148,10 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
                 albums.map { album ->
                     async {
                         semaphore.withPermit {
-                            runCatching {
+                            // Tolerante a fallos por álbum, pero la cancelación
+                            // del scope tiene que propagarse: un `runCatching`
+                            // desnudo la convertía en una lista vacía exitosa.
+                            runCatchingWithCancellation {
                                 val albumResponse = api.getAlbum(album.id)
                                 albumResponse.response.album?.songs ?: emptyList()
                             }.getOrDefault(emptyList()).map { mapSongDto(it, album.id) }
