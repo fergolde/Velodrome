@@ -15,9 +15,14 @@ import com.fergolde.velodrome.domain.repository.SettingsRepository
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class SyncLibraryWorkerTest {
 
@@ -100,5 +105,49 @@ class SyncLibraryWorkerTest {
         createWorker().doWork()
 
         coVerify { serverMigrationRepository.checkAndMigrate(null) }
+    }
+
+    // --- Política de reintento, fijada sobre la función pura ---
+
+    private fun httpError(code: Int): HttpException =
+        HttpException(Response.error<Any>(code, "".toResponseBody()))
+
+    @Test
+    fun `pinned retry policy table`() {
+        // Tabla de casos: cada entrada fija el mapeo error -> resultado de WorkManager.
+        // 401/403 (credenciales) y el resto de errores HTTP no deben reintentarse;
+        // los fallos de transporte y los desconocidos sí. null = fallo sin excepción.
+        val cases = listOf(
+            "HTTP 401" to (httpError(401) to ListenableWorker.Result.failure()),
+            "HTTP 403" to (httpError(403) to ListenableWorker.Result.failure()),
+            "HTTP 500" to (httpError(500) to ListenableWorker.Result.failure()),
+            "HTTP 404" to (httpError(404) to ListenableWorker.Result.failure()),
+            "SocketTimeoutException" to (SocketTimeoutException("timeout") to ListenableWorker.Result.retry()),
+            "UnknownHostException" to (UnknownHostException("sin dns") to ListenableWorker.Result.retry()),
+            "IOException" to (IOException("io") to ListenableWorker.Result.retry()),
+            "RuntimeException" to (RuntimeException("desconocido") to ListenableWorker.Result.retry()),
+            "null" to (null to ListenableWorker.Result.retry())
+        )
+
+        cases.forEach { (label, case) ->
+            val (error, expected) = case
+            assertEquals("política de reintento para $label", expected, classifySyncError(error))
+        }
+    }
+
+    @Test
+    fun `sync failure maps through the pure policy`() = runTest {
+        every { settingsRepository.lastSyncTimestamp } returns flowOf(0L)
+        every { settingsRepository.lastSyncOffset } returns flowOf(0)
+        every { settingsRepository.lastServerCheckAt } returns flowOf(0L)
+        coEvery { api.ping() } throws IOException("offline")
+        coEvery { artistRepository.syncArtistsFromServer() } returns Result.failure(httpError(401))
+        coEvery {
+            albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any())
+        } returns Result.success(0)
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.failure(), result)
     }
 }

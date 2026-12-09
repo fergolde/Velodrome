@@ -29,10 +29,12 @@ import com.fergolde.velodrome.domain.repository.SettingsRepository
 import com.fergolde.velodrome.domain.repository.TrackRepository
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.CredentialsManager
+import com.fergolde.velodrome.util.LogSanitizer
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,7 +82,17 @@ class AudioPlayerService : MediaSessionService() {
     private var eqEnabled = false
 
     private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
+
+    /**
+     * Red de seguridad del scope: pese a que la E/S de la cola ya pasa por
+     * [runQueueIoGuarded], una corrutina que escape con excepción no debe
+     * derribar el proceso (el servicio vive más que la UI).
+     */
+    private val serviceScope = CoroutineScope(
+        serviceJob + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+            Log.e(TAG, "serviceScope uncaught: ${LogSanitizer.sanitizeForLog(error)}")
+        }
+    )
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
@@ -290,7 +302,8 @@ class AudioPlayerService : MediaSessionService() {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    Log.w(TAG, "Resumption failed", error)
+                    // La causa puede traer la URL con u/t/s: se registra el mensaje saneado.
+                    Log.w(TAG, "Resumption failed: ${LogSanitizer.sanitizeForLog(error)}")
                     future.setException(error)
                 }
             }
@@ -316,7 +329,9 @@ class AudioPlayerService : MediaSessionService() {
     }
 
     private suspend fun loadResumptionMediaItems(): ResumptionMediaItems? {
-        val snapshot = queueSnapshotStore.load() ?: return null
+        // Único punto de lectura del snapshot: un disco caído se traga aquí y
+        // ambas rutas (arranque del servicio y resumption) siguen sin cola.
+        val snapshot = runQueueIoGuarded("load") { queueSnapshotStore.load() } ?: return null
         val plan = computeResumptionPlan(snapshot, playerHasItems = false) ?: return null
         val items = plan.tracks.map { buildMediaItem(it) }
         if (items.isEmpty()) return null
@@ -400,7 +415,12 @@ class AudioPlayerService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val trackId = exoPlayer?.currentMediaItem?.mediaId ?: "unknown"
-            Log.e(TAG, "Playback failed track=$trackId code=${error.errorCodeName}", error)
+            // La causa del fallo (fuente HTTP) trae la URL con u/t/s: mensaje saneado.
+            Log.e(
+                TAG,
+                "Playback failed track=$trackId code=${error.errorCodeName}: " +
+                    LogSanitizer.sanitizeForLog(error)
+            )
         }
     }
 
@@ -461,7 +481,10 @@ class AudioPlayerService : MediaSessionService() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.w(TAG, "Precache failed track=$trackId", error)
+                Log.w(
+                    TAG,
+                    "Precache failed track=$trackId: ${LogSanitizer.sanitizeForLog(error)}"
+                )
             } finally {
                 precacheJobs.remove(trackId)
             }

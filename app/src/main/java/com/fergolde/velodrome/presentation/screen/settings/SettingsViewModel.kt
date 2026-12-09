@@ -11,6 +11,7 @@ import com.fergolde.velodrome.domain.repository.AccountDataRepository
 import com.fergolde.velodrome.domain.repository.SettingsRepository
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.CredentialsManager
+import com.fergolde.velodrome.util.LogSanitizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -284,7 +285,11 @@ class SettingsViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Account purge failed, signing out anyway", e)
+                // El fallo de purga puede arrastrar una URL con u/t/s: mensaje saneado.
+                Log.w(
+                    TAG,
+                    "Account purge failed, signing out anyway: ${LogSanitizer.sanitizeForLog(e)}"
+                )
             }
             credentialsManager.clearCredentials()
             _shouldLogout.value = true

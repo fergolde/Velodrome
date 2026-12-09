@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import com.fergolde.velodrome.domain.model.AuthResult
 import com.fergolde.velodrome.domain.repository.AuthRepository
 import com.fergolde.velodrome.util.CredentialsManager
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,6 +34,12 @@ class AuthRepositoryImpl @Inject constructor(
                 credentialsManager.saveCredentials(username, password, serverUrl)
 
                 AuthResult(success = true)
+            } catch (e: CancellationException) {
+                // La cancelación no es un fallo de red: se limpian las
+                // credenciales temporales y se propaga para no tragar la
+                // cancelación de la corrutina llamadora.
+                credentialsManager.clearTemporaryCredentials()
+                throw e
             } catch (e: Exception) {
                 credentialsManager.clearTemporaryCredentials()
                 val userMessage = when (e) {

@@ -52,6 +52,26 @@ import com.fergolde.velodrome.ui.theme.DmSansFontFamily
 import com.fergolde.velodrome.ui.theme.VeloPalette
 
 /**
+ * Área táctil mínima de la guía de accesibilidad de Material: el dedo necesita
+ * 48 dp aunque el dibujo del control sea más pequeño.
+ */
+val MinTouchTargetSize: Dp = 48.dp
+
+/**
+ * Caja que debe reservar un control para que su área táctil cumpla el mínimo
+ * accesible, sin agrandar el dibujo: el elemento visible sigue midiendo
+ * [visualSize] y solo crece el espacio que responde al dedo.
+ *
+ * @param visualSize tamaño del dibujo del control.
+ * @param minimum mínimo aceptable; por defecto [MinTouchTargetSize].
+ */
+fun touchTargetSize(visualSize: Dp, minimum: Dp = MinTouchTargetSize): Dp =
+    maxOf(visualSize, minimum)
+
+/** Tamaño del aspa de limpiar; su área táctil va aparte, en [touchTargetSize]. */
+private val ClearIconSize: Dp = 16.dp
+
+/**
  * Barra de búsqueda del proyecto.
  *
  * @param onFocusChanged avisa de si el campo tiene el foco; quien lo use puede
@@ -95,7 +115,9 @@ fun VeloSearchBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                // El hueco final baja a 4 dp porque el botón limpiar reserva una
+                // caja de 48 dp: así el aspa se queda exactamente donde estaba.
+                .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -130,15 +152,18 @@ fun VeloSearchBar(
                 },
             )
             if (query.isNotEmpty()) {
+                // El aspa se dibuja a 16 dp, pero su área táctil sube a los
+                // 48 dp que pide la guía: el tamaño visible no cambia porque el
+                // icono queda centrado en la caja.
                 IconButton(
                     onClick = onClearClick,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(touchTargetSize(visualSize = ClearIconSize)),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = stringResource(R.string.action_clear_search),
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(ClearIconSize),
                     )
                 }
             }

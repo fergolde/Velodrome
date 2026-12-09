@@ -23,12 +23,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
@@ -550,6 +553,18 @@ private fun RowIcon(icon: ImageVector, tint: Color) {
     }
 }
 
+/**
+ * Rotación que necesita un icono direccional que no se refleja solo.
+ *
+ * La versión de `material-icons-extended` del proyecto (1.7.8) todavía no
+ * publica `Icons.AutoMirrored.Filled.ChevronRight`, así que el chevron de
+ * "siguiente" se refleja girándolo 180° cuando la dirección de lectura es RTL.
+ * En LTR la rotación es 0 y el dibujo queda exactamente igual.
+ *
+ * @param isRtl dirección de lectura actual.
+ */
+fun directionalIconRotation(isRtl: Boolean): Float = if (isRtl) 180f else 0f
+
 @Composable
 fun VeloSettingsClickableRow(
     icon: ImageVector,
@@ -558,7 +573,16 @@ fun VeloSettingsClickableRow(
     subtitle: String,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit = {
-        Icon(Icons.Default.ChevronRight, null, tint = VeloPalette.TextTertiary, modifier = Modifier.size(18.dp))
+        // El chevron apunta a "siguiente": en RTL debe apuntar al otro lado.
+        val rotation = directionalIconRotation(LocalLayoutDirection.current == LayoutDirection.Rtl)
+        Icon(
+            Icons.Default.ChevronRight,
+            null,
+            tint = VeloPalette.TextTertiary,
+            modifier = Modifier
+                .size(18.dp)
+                .rotate(rotation)
+        )
     },
 ) {
     Row(

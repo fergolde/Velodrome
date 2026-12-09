@@ -13,6 +13,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.IOException
 
 class ScrobbleWorkerTest {
 
@@ -70,5 +71,31 @@ class ScrobbleWorkerTest {
         assertEquals(ListenableWorker.Result.retry(), result)
         coVerify { scrobbleDao.deleteScrobbles(firstChunk.map { it.id }) }
         coVerify(exactly = 0) { scrobbleDao.deleteScrobbles(secondChunk.map { it.id }) }
+    }
+
+    @Test
+    fun `empty pending is a success without calling the repository`() = runTest {
+        coEvery { scrobbleDao.getPendingScrobbles() } returns emptyList()
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 0) { scrobbleRepository.scrobbleBatch(any(), any(), any()) }
+        coVerify(exactly = 0) { scrobbleDao.deleteScrobbles(any()) }
+    }
+
+    @Test
+    fun `repository exception leads to retry`() = runTest {
+        // Una excepción del repo (red caída) no debe perder los pendientes: se reintenta.
+        val pending = listOf(
+            ScrobbleEntity(id = 1, trackId = "t1", timestamp = 1000L, isSubmitted = false)
+        )
+        coEvery { scrobbleDao.getPendingScrobbles() } returns pending
+        coEvery { scrobbleRepository.scrobbleBatch(any(), any(), any()) } throws IOException("offline")
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.retry(), result)
+        coVerify(exactly = 0) { scrobbleDao.deleteScrobbles(any()) }
     }
 }

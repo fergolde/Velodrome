@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,11 +49,13 @@ import androidx.paging.compose.itemKey
 import com.fergolde.velodrome.R
 import com.fergolde.velodrome.domain.model.Album
 import com.fergolde.velodrome.presentation.components.UniversalOptionsSheet
+import com.fergolde.velodrome.presentation.components.VeloErrorWithRetry
 import com.fergolde.velodrome.presentation.components.VeloSearchBar
 import com.fergolde.velodrome.presentation.components.adaptiveGridColumns
 import com.fergolde.velodrome.presentation.components.currentWindowWidthSizeClass
 import com.fergolde.velodrome.presentation.screen.home.AlbumCover
 import com.fergolde.velodrome.presentation.screen.home.ArtworkPrefetcher
+import com.fergolde.velodrome.presentation.screen.home.VeloListItemTypes
 import com.fergolde.velodrome.ui.theme.DmSansFontFamily
 
 /**
@@ -81,10 +80,13 @@ fun AlbumsScreen(
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     // S1: las columnas salen del ancho de ventana, ya resuelto por el helper
-    // compartido.
+    // compartido. `GridCells.Fixed` se memoriza por clase de ancho: es un valor
+    // estable y su identidad no tiene por qué cambiar en cada recomposición.
     val widthSizeClass = currentWindowWidthSizeClass()
     val gridState = rememberLazyGridState()
-    val gridColumns = GridCells.Fixed(albumGridColumns(widthSizeClass))
+    val gridColumns = remember(widthSizeClass) {
+        GridCells.Fixed(albumGridColumns(widthSizeClass))
+    }
 
     Box(
         modifier = Modifier
@@ -115,7 +117,11 @@ fun AlbumsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(uiState.searchResults, key = { it.id }) { album ->
+                            items(
+                                uiState.searchResults,
+                                key = { it.id },
+                                contentType = { VeloListItemTypes.Album },
+                            ) { album ->
                                 AlbumGridCard(
                                     album = album,
                                     onClick = { onAlbumClick(album) },
@@ -134,9 +140,13 @@ fun AlbumsScreen(
                         }
                     }
 
+                    // El error de refresh usa el bloque compartido de
+                    // GlobalScaffold: antes había una copia privada aquí y
+                    // otra en ArtistsScreen. El padding pasa de 20dp a los
+                    // 24dp del compartido (diferencia mínima, unificado).
                     pagedAlbums.loadState.refresh is LoadState.Error -> {
                         val error = (pagedAlbums.loadState.refresh as LoadState.Error).error
-                        PagingErrorMessage(
+                        VeloErrorWithRetry(
                             message = error.localizedMessage ?: stringResource(R.string.error_loading),
                             onRetry = { pagedAlbums.retry() },
                             modifier = Modifier.fillMaxSize()
@@ -171,7 +181,8 @@ fun AlbumsScreen(
                         ) {
                             items(
                                 count = pagedAlbums.itemCount,
-                                key = pagedAlbums.itemKey { it.id }
+                                key = pagedAlbums.itemKey { it.id },
+                                contentType = { VeloListItemTypes.Album },
                             ) { index ->
                                 val album = pagedAlbums[index]
                                 if (album != null) {
@@ -188,7 +199,7 @@ fun AlbumsScreen(
 
                             pagedAlbums.apply {
                                 when (loadState.append) {
-                                    is LoadState.Loading -> item {
+                                    is LoadState.Loading -> item(contentType = VeloListItemTypes.Feedback) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -204,8 +215,8 @@ fun AlbumsScreen(
 
                                     is LoadState.Error -> {
                                         val error = (loadState.append as LoadState.Error).error
-                                        item {
-                                            PagingErrorMessage(
+                                        item(contentType = VeloListItemTypes.Feedback) {
+                                            VeloErrorWithRetry(
                                                 message = error.localizedMessage ?: stringResource(R.string.error_loading),
                                                 onRetry = { pagedAlbums.retry() },
                                                 modifier = Modifier.fillMaxWidth()
@@ -250,40 +261,6 @@ fun AlbumsScreen(
 }
 
 @Composable
-private fun PagingErrorMessage(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontFamily = DmSansFontFamily,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-        ) {
-            Text(
-                text = stringResource(R.string.retry),
-                fontFamily = DmSansFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            )
-        }
-    }
-}
-
-@Composable
 fun AlbumGridCard(album: Album, onClick: () -> Unit = {}, onLongClick: () -> Unit = {}) {
     Surface(
         modifier = Modifier
@@ -308,7 +285,9 @@ fun AlbumGridCard(album: Album, onClick: () -> Unit = {}, onLongClick: () -> Uni
             ) {
                 AlbumCover(
                     coverArtId = album.coverUrl,
-                    contentDescription = album.title,
+                    // El título ya se pinta como texto debajo: la portada es
+                    // decorativa y no debe repetirlo al lector de pantalla.
+                    contentDescription = null,
                     size = 200.dp,
                     cornerRadius = 8.dp,
                     modifier = Modifier.fillMaxSize()

@@ -248,9 +248,10 @@ class AuthInterceptorTest {
     }
 
     @Test
-    fun sameHostOnDifferentPort_receivesCredentials() {
-        // Host+port is a deployment detail behind a proxy: the same host on a
-        // non-default port is still the user's own server.
+    fun sameHostAndSamePort_receivesCredentials() {
+        // El host y el puerto del despliegue definen el servidor propio: si
+        // ambos coinciden la petición es nuestra, aunque el puerto no sea el
+        // estándar del esquema.
         every { credentialsManager.getServerUrl() } returns "https://server.com:4533/"
         every { credentialsManager.getValidAuthParams() } returns Triple("user", "token", "salt")
 
@@ -262,6 +263,157 @@ class AuthInterceptorTest {
         val capturedRequest = slot<Request>()
         verify { chain.proceed(capture(capturedRequest)) }
         assertEquals("user", capturedRequest.captured.url.queryParameter("u"))
+    }
+
+    // ========= SCOPE: HOST + ESQUEMA + PUERTO =========
+
+    @Test
+    fun sameHostOnDifferentPort_doesNotReceiveCredentials() {
+        // Otro puerto del mismo host puede ser un servicio ajeno escuchando en
+        // la misma máquina: el token no viaja ahí.
+        every { credentialsManager.getServerUrl() } returns "https://server.com:4533/"
+        every { credentialsManager.getValidAuthParams() } returns Triple("user", "token123", "salt123")
+        every { credentialsManager.invalidateAuth() } just runs
+
+        val chain = chainWithUrl("https://server.com:8080/rest/ping.view")
+        mockChainProceed(chain, 401)
+
+        interceptor.intercept(chain)
+
+        val capturedRequest = slot<Request>()
+        verify { chain.proceed(capture(capturedRequest)) }
+        val url = capturedRequest.captured.url
+        assertNull(url.queryParameter("u"))
+        assertNull(url.queryParameter("t"))
+        assertNull(url.queryParameter("s"))
+        assertFalse(url.toString().contains("token123"))
+        // Un 401 de ese puerto ajeno tampoco puede invalidar la sesión real.
+        verify(exactly = 0) { credentialsManager.invalidateAuth() }
+    }
+
+    @Test
+    fun sameHostOnDifferentScheme_doesNotReceiveCredentials() {
+        // Un downgrade a http expone el token en claro: el esquema forma parte
+        // de la identidad del servidor configurado.
+        every { credentialsManager.getServerUrl() } returns "https://server.com/"
+        every { credentialsManager.getValidAuthParams() } returns Triple("user", "token123", "salt123")
+
+        val chain = chainWithUrl("http://server.com/rest/ping.view")
+        mockChainProceed(chain)
+
+        interceptor.intercept(chain)
+
+        val capturedRequest = slot<Request>()
+        verify { chain.proceed(capture(capturedRequest)) }
+        val url = capturedRequest.captured.url
+        assertNull(url.queryParameter("u"))
+        assertNull(url.queryParameter("t"))
+        assertNull(url.queryParameter("s"))
+    }
+
+    @Test
+    fun explicitDefaultPort_receivesCredentials() {
+        // `:443` explícito y el puerto implícito de https son el mismo destino.
+        every { credentialsManager.getServerUrl() } returns "https://server.com/"
+        every { credentialsManager.getValidAuthParams() } returns Triple("user", "token", "salt")
+
+        val chain = chainWithUrl("https://server.com:443/rest/ping.view")
+        mockChainProceed(chain)
+
+        interceptor.intercept(chain)
+
+        val capturedRequest = slot<Request>()
+        verify { chain.proceed(capture(capturedRequest)) }
+        assertEquals("user", capturedRequest.captured.url.queryParameter("u"))
+        assertEquals("token", capturedRequest.captured.url.queryParameter("t"))
+    }
+
+    @Test
+    fun ipv6Server_receivesCredentials() {
+        // La comparación por host textual partía `[::1]:4533` en `[`: un
+        // servidor IPv6 quedaba fuera de su propio allowlist.
+        every { credentialsManager.getServerUrl() } returns "http://[::1]:4533/"
+        every { credentialsManager.getValidAuthParams() } returns Triple("user", "token", "salt")
+
+        val chain = chainWithUrl("http://[::1]:4533/rest/ping.view")
+        mockChainProceed(chain)
+
+        interceptor.intercept(chain)
+
+        val capturedRequest = slot<Request>()
+        verify { chain.proceed(capture(capturedRequest)) }
+        assertEquals("user", capturedRequest.captured.url.queryParameter("u"))
+        assertEquals("token", capturedRequest.captured.url.queryParameter("t"))
+    }
+
+    @Test
+    fun ipv6OtherPort_doesNotReceiveCredentials() {
+        every { credentialsManager.getServerUrl() } returns "http://[::1]:4533/"
+        every { credentialsManager.getValidAuthParams() } returns Triple("user", "token123", "salt123")
+
+        val chain = chainWithUrl("http://[::1]:8080/rest/ping.view")
+        mockChainProceed(chain)
+
+        interceptor.intercept(chain)
+
+        val capturedRequest = slot<Request>()
+        verify { chain.proceed(capture(capturedRequest)) }
+        assertNull(capturedRequest.captured.url.queryParameter("t"))
+    }
+
+    @Test
+    fun scopeCheck_comparesSchemeHostAndEffectivePort() {
+        // Cobertura directa de la función pura que usa el interceptor.
+        assertTrue(
+            isRequestForConfiguredServer(
+                "https://server.com/",
+                "https://server.com/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertTrue(
+            isRequestForConfiguredServer(
+                "https://server.com:4533",
+                "https://server.com:4533/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertTrue(
+            isRequestForConfiguredServer(
+                "http://[::1]:4533",
+                "http://[::1]:4533/rest/ping.view".toHttpUrl()
+            )
+        )
+
+        assertFalse(
+            isRequestForConfiguredServer(
+                "https://server.com:4533/",
+                "https://server.com:8080/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertFalse(
+            isRequestForConfiguredServer(
+                "https://server.com/",
+                "http://server.com/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertFalse(
+            isRequestForConfiguredServer(
+                "http://[::1]:4533/",
+                "http://[::1]:8080/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertFalse(
+            isRequestForConfiguredServer(
+                "https://evil.example/",
+                "https://server.com/rest/ping.view".toHttpUrl()
+            )
+        )
+        assertFalse(isRequestForConfiguredServer(null, "https://server.com/rest/ping.view".toHttpUrl()))
+        assertFalse(
+            isRequestForConfiguredServer(
+                "not a url",
+                "https://server.com/rest/ping.view".toHttpUrl()
+            )
+        )
     }
 
     @Test
