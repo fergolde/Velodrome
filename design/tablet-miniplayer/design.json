@@ -1,0 +1,27 @@
+{
+  "title": "Miniplayer accesible en tablet",
+  "brief": "Rediseño del miniplayer de Velodrome para tablet: en horizontal los controles quedan demasiado chicos y lejos del pulgar para pulsarlos con comodidad. Se busca accesibilidad sin la solución trivial de agrandar lo visual, y un diseño unificado entre horizontal y vertical. Referencias: YouTube Music, Spotify tablet, Apple Music.",
+  "artboards": [
+    {
+      "file": "01-barra-por-zonas.html",
+      "title": "Barra por zonas",
+      "tradeoff": "Usa todo el ancho para repartir zonas info/seek/transporte: máximo objetivo táctil creciendo solo 8dp de alto; el transporte queda a la derecha, lejos del pulgar izquierdo",
+      "width": 1560,
+      "height": 1180
+    },
+    {
+      "file": "02-riel-lateral.html",
+      "title": "Riel lateral",
+      "tradeoff": "En horizontal se ancla un riel de 96dp al borde derecho junto al pulgar, con portada siempre visible; consume ancho de contenido de forma permanente",
+      "width": 1560,
+      "height": 1180
+    },
+    {
+      "file": "03-tira-expansible.html",
+      "title": "Tira que se expande",
+      "tradeoff": "La tira no crece: es un único objetivo táctil gigante que abre un panel con controles de 64/80dp; el transporte completo no queda visible y los gestos pueden ser menos descubribles",
+      "width": 1560,
+      "height": 1180
+    }
+  ]
+}

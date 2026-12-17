@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-barra-por-zonas.html",
+  "handoffs": {
+    "01-barra-por-zonas.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-17T08:38:07.383Z",
+      "startedAt": "2026-12-17T08:38:28.585Z",
+      "implementedAt": "2026-12-17T08:47:24.188Z",
+      "note": "Implementado y commiteado en feature/miniplayer-tablet (e0bc609): 497 tests + lint verdes. App Android: sin URL de preview loopback; el usuario prueba en dispositivo (S5)."
+    }
+  }
+}

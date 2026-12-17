@@ -189,5 +189,6 @@
     <string name="action_clear_search">Borrar búsqueda</string>
     <string name="queue_drag_handle">Reordenar en la cola</string>
     <string name="player_position_state">%1$s de %2$s</string>
+    <string name="player_seek">Buscar posición</string>
     <string name="dot_separator">" · "</string>
 </resources>

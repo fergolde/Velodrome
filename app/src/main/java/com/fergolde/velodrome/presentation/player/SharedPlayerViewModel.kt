@@ -22,4 +22,5 @@ class SharedPlayerViewModel @Inject constructor(
     fun togglePlayPause() = playerManager.togglePlayPause()
     fun next() = playerManager.next()
     fun previous() = playerManager.previous()
+    fun seekTo(positionMs: Long) = playerManager.seekTo(positionMs)
 }
