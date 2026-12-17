@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-barra-por-zonas.html",
+  "handoffs": {
+    "01-barra-por-zonas.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-17T08:38:07.383Z",
+      "startedAt": "2026-12-17T08:38:28.585Z",
+      "implementedAt": null,
+      "note": "Writer lanzado: T1-T4 del feature odd/tasks/miniplayer-tablet.md en la rama feature/miniplayer-tablet."
+    }
+  }
+}

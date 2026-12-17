@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Riel lateral — Velodrome</title>
+<style>
+  :root{
+    --bg:#0A0B0F; --surface:#161920; --surface2:#1E2129; --border:#2A2E3A;
+    --text:#F0F0F0; --text2:#8A8F9E; --text3:#4A4F5E; --accent:#C8FF00;
+    font-size:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);
+    font-family:"DM Sans",ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;
+    padding:28px;display:flex;flex-direction:column;gap:20px;align-items:center}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{width:1560px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .brand{font-weight:800;letter-spacing:.14em;font-size:13px;color:var(--text3)}
+  h1{font-size:24px;font-weight:800}
+  .tradeoff{color:var(--text2);font-size:14px}
+  .chip{background:var(--surface2);border:1px solid var(--border);color:var(--text2);
+    border-radius:999px;padding:4px 12px;font-size:12px}
+  .toggle{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);cursor:pointer}
+  main{display:flex;gap:24px;align-items:flex-start}
+  .frame{background:var(--surface2);border:1px solid var(--border);border-radius:22px;padding:12px}
+  .frame figcaption{color:var(--text3);font-size:12px;text-align:center;margin-top:10px;letter-spacing:.08em}
+  .screen{background:var(--bg);border-radius:14px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  .appbar{display:flex;align-items:center;gap:16px;padding:14px 20px}
+  .appbar .logo{font-weight:800;letter-spacing:.18em;font-size:12px;color:var(--accent)}
+  .search{flex:1;max-width:420px;background:var(--surface2);border:1px solid var(--border);
+    border-radius:999px;padding:8px 16px;color:var(--text3);font-size:13px}
+  .grid{display:grid;gap:14px;padding:6px 20px 16px;flex:1}
+  .cols2{grid-template-columns:repeat(2,1fr)}
+  .cols3{grid-template-columns:repeat(3,1fr)}
+  .card .cover{border-radius:10px;height:96px;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:20px;color:rgba(240,240,240,.75)}
+  .card .name{font-size:13px;margin-top:8px;font-weight:600}
+  .card .artist{font-size:12px;color:var(--text2)}
+  .g1{background:linear-gradient(135deg,#23324a,#3c2a52)} .g2{background:linear-gradient(135deg,#4a2332,#523c2a)}
+  .g3{background:linear-gradient(135deg,#1f3a2e,#2a4a3c)} .g4{background:linear-gradient(135deg,#3a2a1f,#4a3c2a)}
+  .g5{background:linear-gradient(135deg,#2a234a,#1f2a4a)} .g6{background:linear-gradient(135deg,#3c4a23,#234a3c)}
+  .navbar{display:flex;justify-content:center;gap:8px;background:rgba(22,25,32,.95);
+    border-top:1px solid var(--border);padding:6px 0 8px}
+  .navitem{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text2);
+    font-size:11px;padding:6px 18px;border-radius:12px}
+  .navitem .dot{width:22px;height:22px;border-radius:50%;background:currentColor;opacity:.9}
+  .navitem.active{color:var(--accent)}
+  /* ── riel lateral (horizontal) ─────────────────────── */
+  .railwrap{display:flex;flex:1;min-height:0;position:relative}
+  .rail{position:absolute;right:8px;bottom:8px;width:96px;height:388px;background:var(--surface);
+    border:1px solid var(--border);border-radius:16px;display:flex;flex-direction:column;
+    align-items:center;padding:14px 0 10px}
+  .rail .vprog{position:absolute;left:0;top:14px;bottom:10px;width:4px;background:var(--surface2)}
+  .rail .vprog .fillv{width:100%;height:26%;background:var(--accent);border-radius:0 4px 4px 0}
+  .rail .cover{width:64px;height:64px;border-radius:12px;background:linear-gradient(135deg,#4a2332,#523c2a);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:rgba(240,240,240,.8)}
+  .rail .info{margin-top:10px;text-align:center}
+  .rail .title{font-size:12px;font-weight:600;line-height:1.25}
+  .rail .artist{font-size:10px;color:var(--text2);margin-top:2px;line-height:1.3}
+  .rail .btn{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:var(--text);background:transparent;border:0;cursor:pointer;margin-top:6px}
+  .rail .btn svg{width:26px;height:26px;fill:currentColor}
+  .rail .btn.play{width:64px;height:64px;background:var(--accent);color:#000;margin-top:8px}
+  .rail .btn.play svg{width:30px;height:30px}
+  /* ── tira inferior (vertical): misma anatomía ──────── */
+  .mp{margin:0 8px 6px;border-radius:16px;background:var(--surface);border:1px solid var(--border);
+    display:flex;align-items:center;gap:14px;padding:10px 14px;height:76px;position:relative}
+  .mp .cover{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,#4a2332,#523c2a);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:rgba(240,240,240,.8);flex:none}
+  .mp .info{flex:1;min-width:0}
+  .mp .title{font-size:14px;font-weight:600}
+  .mp .artist{font-size:12px;color:var(--text2);margin-top:2px}
+  .mp .btn{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:var(--text);background:transparent;border:0;cursor:pointer;flex:none}
+  .mp .btn svg{width:26px;height:26px;fill:currentColor}
+  .mp .btn.play{width:64px;height:64px;background:var(--accent);color:#000}
+  .mp .btn.play svg{width:30px;height:30px}
+  .mp .topprog{position:absolute;left:14px;right:14px;top:4px;height:4px;border-radius:999px;background:var(--surface2)}
+  .mp .topprog .fillh{width:26%;height:100%;border-radius:999px;background:var(--accent)}
+  /* ── anotaciones ──────────────────────────────────── */
+  .hit{position:absolute;border:1.5px dashed var(--accent);border-radius:12px;z-index:5;pointer-events:none}
+  .hit .tag{position:absolute;top:-22px;left:50%;translate:-50% 0;background:var(--accent);color:#000;
+    font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+  .hit.right .tag{left:auto;right:0;translate:0 0}
+  .hit.bottom .tag{top:auto;bottom:-24px}
+  #zones{display:none}
+  #zones:not(:checked) ~ main .hit{opacity:0}
+  main .hit{transition:opacity .15s}
+  .thumb{position:absolute;z-index:5;color:var(--text2);font-size:12px;width:170px;text-align:center;line-height:1.45}
+  footer{width:1560px;border-top:1px solid var(--border);padding-top:16px;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:20px;font-size:13px;color:var(--text2)}
+  footer h2{font-size:12px;letter-spacing:.12em;color:var(--text3);margin-bottom:8px;text-transform:uppercase}
+  footer li{margin-bottom:6px;margin-left:16px}
+  strong{color:var(--text)}
+  .accent{color:var(--accent);font-weight:700}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">VELODROME · TABLET</span>
+  <h1>02 · Riel lateral</h1>
+  <span class="chip">inspiración: Spotify tablet · Apple Music</span>
+  <span class="tradeoff">Transporte junto al pulgar y portada siempre visible; consume 96dp de ancho de forma permanente</span>
+  <label class="toggle"><input type="checkbox" id="zones" checked> Ver zonas táctiles</label>
+</header>
+
+<input type="checkbox" id="zones" checked hidden>
+<main>
+
+  <!-- ══ TABLET HORIZONTAL · riel anclado al borde derecho ══ -->
+  <figure class="frame">
+    <div class="screen" style="width:1240px;height:700px">
+      <div class="appbar">
+        <span class="logo">VELODROME</span>
+        <div class="search">Buscar álbumes, artistas, pistas…</div>
+      </div>
+      <div class="railwrap">
+        <div class="grid cols3" style="padding-right:120px">
+          <div class="card"><div class="cover g1">CA</div><div class="name">Canción para Animales</div><div class="artist">Ciro y los Persas</div></div>
+          <div class="card"><div class="cover g2">LP</div><div class="name">La Máquina de Hacer Pájaros</div><div class="artist">Litto Nebbia</div></div>
+          <div class="card"><div class="cover g3">EM</div><div class="name">El Mató a un Policía Motorizado</div><div class="artist">El Mató…</div></div>
+          <div class="card"><div class="cover g4">BC</div><div class="name">El Intelectual</div><div class="artist">Bandalos Chinos</div></div>
+          <div class="card"><div class="cover g5">SS</div><div class="name">Soda Stereo</div><div class="artist">Gustavo Cerati</div></div>
+          <div class="card"><div class="cover g6">FP</div><div class="name">Tercer Mundo</div><div class="artist">Fito Páez</div></div>
+        </div>
+
+        <!-- riel: portada / info / transporte apilados, progreso vertical en el borde -->
+        <div class="rail">
+          <div class="vprog"><div class="fillv"></div></div>
+          <div class="cover">FP</div>
+          <div class="info">
+            <div class="title">11 y 6</div>
+            <div class="artist">Fito Páez</div>
+          </div>
+          <button class="btn" type="button" aria-label="Pista anterior">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg>
+          </button>
+          <button class="btn play" type="button" aria-label="Pausar">
+            <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+          </button>
+          <button class="btn" type="button" aria-label="Pista siguiente">
+            <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+          </button>
+
+          <span class="hit" style="left:8px;top:8px;width:80px;height:360px"><span class="tag">riel 96dp · botones 56/64 apilados</span></span>
+          <span class="hit right" style="left:-10px;top:14px;width:24px;height:364px;border-radius:8px"><span class="tag">seek vertical · hit 24dp</span></span>
+        </div>
+        <div class="thumb" style="right:130px;bottom:60px">
+          el pulgar descansa acá →
+          <strong>cerca de los controles</strong>,
+          sin estirar la mano al centro del ancho
+        </div>
+      </div>
+
+      <nav class="navbar" aria-label="Navegación principal">
+        <span class="navitem active"><span class="dot"></span>Inicio</span>
+        <span class="navitem"><span class="dot"></span>Explorar</span>
+        <span class="navitem"><span class="dot"></span>Ajustes</span>
+      </nav>
+    </div>
+    <figcaption>TABLET 10" HORIZONTAL · 1280dp</figcaption>
+  </figure>
+
+  <!-- ══ TABLET VERTICAL · misma anatomía como tira inferior ══ -->
+  <figure class="frame">
+    <div class="screen" style="width:600px;height:700px">
+      <div class="appbar">
+        <span class="logo">VELODROME</span>
+        <div class="search">Buscar…</div>
+      </div>
+      <div class="grid cols2" style="flex:1">
+        <div class="card"><div class="cover g6">FP</div><div class="name">Tercer Mundo</div><div class="artist">Fito Páez</div></div>
+        <div class="card"><div class="cover g5">SS</div><div class="name">Soda Stereo</div><div class="artist">Gustavo Cerati</div></div>
+        <div class="card"><div class="cover g1">CA</div><div class="name">Canción para Animales</div><div class="artist">Ciro y los Persas</div></div>
+        <div class="card"><div class="cover g4">BC</div><div class="name">El Intelectual</div><div class="artist">Bandalos Chinos</div></div>
+      </div>
+
+      <div class="mp">
+        <div class="topprog"><div class="fillh"></div></div>
+        <div class="hit" style="left:14px;top:10px;width:56px;height:56px"><span class="tag">portada 56dp</span></div>
+        <div class="cover">FP</div>
+        <div class="info">
+          <div class="title">11 y 6</div>
+          <div class="artist">Fito Páez · Tercer Mundo</div>
+        </div>
+        <button class="btn" type="button" aria-label="Pista anterior">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg>
+        </button>
+        <button class="btn play" type="button" aria-label="Pausar">
+          <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+        </button>
+        <button class="btn" type="button" aria-label="Pista siguiente">
+          <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+        </button>
+        <span class="hit bottom" style="left:-4px;top:-6px;width:196px;height:68px"><span class="tag">prev 56 · play 64 · next 56</span></span>
+        <span class="hit bottom" style="left:14px;right:14px;top:-10px;height:14px;border-radius:8px"><span class="tag">seek interactivo en el borde superior · hit 20dp × ancho completo</span></span>
+      </div>
+      <nav class="navbar" aria-label="Navegación principal">
+        <span class="navitem active"><span class="dot"></span>Inicio</span>
+        <span class="navitem"><span class="dot"></span>Explorar</span>
+        <span class="navitem"><span class="dot"></span>Ajustes</span>
+      </nav>
+    </div>
+    <figcaption>TABLET VERTICAL · 800dp</figcaption>
+  </figure>
+</main>
+
+<footer>
+  <div>
+    <h2>La idea</h2>
+    <ul>
+      <li>En horizontal el miniplayer deja de ser una tira: es un <strong>riel de 96dp anclado al borde derecho</strong>, donde el pulgar descansa naturalmente.</li>
+      <li>Portada grande y visible mientras navegás; el progreso corre <strong>vertical</strong> por el borde del riel.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Accesibilidad sin agrandar lo visual</h2>
+    <ul>
+      <li>Botones apilados con <span class="accent">56/64dp de hit</span> y separación generosa: apuntar es casi imposible de errar.</li>
+      <li>El texto del riel es chico (info secundaria); el transporte, lo que importa, queda a distancia de pulgar.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Unificación H/V</h2>
+    <ul>
+      <li><strong>Mismo árbol de componentes</strong> (portada, info, transporte, progreso): en vertical el contenedor gira a tira inferior con <code>Row</code>, en horizontal apila con <code>Column</code>.</li>
+      <li>Costo: <strong>96dp permanentes</strong> de ancho de contenido en horizontal. A cambio, cero competencia con el contenido por el borde inferior.</li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

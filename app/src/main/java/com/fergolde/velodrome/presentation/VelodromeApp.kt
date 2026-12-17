@@ -241,7 +241,8 @@ fun MainScaffold(
                                     onPlayPauseClick = { sharedPlayerViewModel.togglePlayPause() },
                                     onClick = { scope.launch { sheetState.bottomSheetState.expand() } },
                                     onNextClick = { sharedPlayerViewModel.next() },
-                                    onPreviousClick = { sharedPlayerViewModel.previous() }
+                                    onPreviousClick = { sharedPlayerViewModel.previous() },
+                                    onSeek = sharedPlayerViewModel::seekTo
                                 )
                             }
                             // La navegación principal es siempre la bottom bar,

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Barra por zonas — Velodrome</title>
+<style>
+  :root{
+    --bg:#0A0B0F; --surface:#161920; --surface2:#1E2129; --border:#2A2E3A;
+    --text:#F0F0F0; --text2:#8A8F9E; --text3:#4A4F5E; --accent:#C8FF00;
+    font-size:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);
+    font-family:"DM Sans",ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;
+    padding:28px;display:flex;flex-direction:column;gap:20px;align-items:center}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{width:1560px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .brand{font-weight:800;letter-spacing:.14em;font-size:13px;color:var(--text3)}
+  h1{font-size:24px;font-weight:800}
+  .tradeoff{color:var(--text2);font-size:14px}
+  .chip{background:var(--surface2);border:1px solid var(--border);color:var(--text2);
+    border-radius:999px;padding:4px 12px;font-size:12px}
+  .toggle{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);cursor:pointer}
+  main{display:flex;gap:24px;align-items:flex-start}
+  .frame{background:var(--surface2);border:1px solid var(--border);border-radius:22px;padding:12px}
+  .frame figcaption{color:var(--text3);font-size:12px;text-align:center;margin-top:10px;letter-spacing:.08em}
+  .screen{background:var(--bg);border-radius:14px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  /* ── app content mock ─────────────────────────────── */
+  .appbar{display:flex;align-items:center;gap:16px;padding:14px 20px}
+  .appbar .logo{font-weight:800;letter-spacing:.18em;font-size:12px;color:var(--accent)}
+  .search{flex:1;max-width:420px;background:var(--surface2);border:1px solid var(--border);
+    border-radius:999px;padding:8px 16px;color:var(--text3);font-size:13px}
+  .grid{display:grid;gap:14px;padding:6px 20px 16px}
+  .cols3{grid-template-columns:repeat(3,1fr)}
+  .cols2{grid-template-columns:repeat(2,1fr)}
+  .card .cover{border-radius:10px;height:96px;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:20px;color:rgba(240,240,240,.75)}
+  .card .name{font-size:13px;margin-top:8px;font-weight:600}
+  .card .artist{font-size:12px;color:var(--text2)}
+  .g1{background:linear-gradient(135deg,#23324a,#3c2a52)} .g2{background:linear-gradient(135deg,#4a2332,#523c2a)}
+  .g3{background:linear-gradient(135deg,#1f3a2e,#2a4a3c)} .g4{background:linear-gradient(135deg,#3a2a1f,#4a3c2a)}
+  .g5{background:linear-gradient(135deg,#2a234a,#1f2a4a)} .g6{background:linear-gradient(135deg,#3c4a23,#234a3c)}
+  /* ── miniplayer: barra por zonas ──────────────────── */
+  .mp{margin:0 8px 6px;border-radius:16px;background:var(--surface);border:1px solid var(--border);
+    display:flex;align-items:center;gap:16px;padding:10px 14px;position:relative}
+  .mp .cover{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,#4a2332,#523c2a);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:rgba(240,240,240,.8);flex:none}
+  .mp .info{width:300px;flex:none}
+  .mp .title{font-size:14px;font-weight:600}
+  .mp .artist{font-size:12px;color:var(--text2);margin-top:2px}
+  .seek{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+  .seek .t{font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums;flex:none}
+  .seek .track{flex:1;height:28px;display:flex;align-items:center}
+  .seek .rail{width:100%;height:6px;border-radius:999px;background:var(--surface2);position:relative}
+  .seek .fill{width:26%;height:100%;border-radius:999px;background:var(--accent);position:relative}
+  .seek .fill::after{content:"";position:absolute;right:-7px;top:50%;translate:0 -50%;
+    width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(200,255,0,.15)}
+  .transport{display:flex;align-items:center;gap:8px;flex:none}
+  .btn{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:var(--text);background:transparent;border:0;cursor:pointer}
+  .btn svg{width:26px;height:26px;fill:currentColor}
+  .btn.play{width:64px;height:64px;background:var(--accent);color:#000}
+  .btn.play svg{width:30px;height:30px}
+  /* ── barra inferior de navegación ─────────────────── */
+  .navbar{display:flex;justify-content:center;gap:8px;background:rgba(22,25,32,.95);
+    border-top:1px solid var(--border);padding:6px 0 8px}
+  .navitem{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text2);
+    font-size:11px;padding:6px 18px;border-radius:12px}
+  .navitem .dot{width:22px;height:22px;border-radius:50%;background:currentColor;opacity:.9}
+  .navitem.active{color:var(--accent)}
+  /* ── anotaciones de zonas táctiles ────────────────── */
+  .hit{position:absolute;border:1.5px dashed var(--accent);border-radius:12px;z-index:5;pointer-events:none}
+  .hit .tag{position:absolute;top:-22px;left:50%;translate:-50% 0;background:var(--accent);color:#000;
+    font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+  .hit.bottom .tag{top:auto;bottom:-24px}
+  #zones{display:none}
+  #zones:not(:checked) ~ main .hit{opacity:0}
+  main .hit{transition:opacity .15s}
+  .hint{position:absolute;z-index:5;color:var(--text2);font-size:12px}
+  footer{width:1560px;border-top:1px solid var(--border);padding-top:16px;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:20px;font-size:13px;color:var(--text2)}
+  footer h2{font-size:12px;letter-spacing:.12em;color:var(--text3);margin-bottom:8px;text-transform:uppercase}
+  footer li{margin-bottom:6px;margin-left:16px}
+  strong{color:var(--text)}
+  .accent{color:var(--accent);font-weight:700}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">VELODROME · TABLET</span>
+  <h1>01 · Barra por zonas</h1>
+  <span class="chip">inspiración: YouTube Music</span>
+  <span class="tradeoff">Máximo objetivo táctil usando todo el ancho; el transporte queda lejos del pulgar izquierdo</span>
+  <label class="toggle"><input type="checkbox" id="zones" checked> Ver zonas táctiles</label>
+</header>
+
+<input type="checkbox" id="zones" checked hidden>
+<main>
+
+  <!-- ══ TABLET HORIZONTAL · 1280dp ══ -->
+  <figure class="frame">
+    <div class="screen" style="width:1240px;height:700px">
+      <div class="appbar">
+        <span class="logo">VELODROME</span>
+        <div class="search">Buscar álbumes, artistas, pistas…</div>
+      </div>
+      <div class="grid cols3">
+        <div class="card"><div class="cover g1">CA</div><div class="name">Canción para Animales</div><div class="artist">Ciro y los Persas</div></div>
+        <div class="card"><div class="cover g2">LP</div><div class="name">La Máquina de Hacer Pájaros</div><div class="artist">Litto Nebbia</div></div>
+        <div class="card"><div class="cover g3">EM</div><div class="name">El Mató a un Policía Motorizado</div><div class="artist">El Mató…</div></div>
+        <div class="card"><div class="cover g4">BC</div><div class="name">El Intelectual</div><div class="artist">Bandalos Chinos</div></div>
+        <div class="card"><div class="cover g5">SS</div><div class="name">Soda Stereo</div><div class="artist">Gustavo Cerati</div></div>
+        <div class="card"><div class="cover g6">FP</div><div class="name">Tercer Mundo</div><div class="artist">Fito Páez</div></div>
+      </div>
+
+      <div style="margin-top:auto">
+        <!-- miniplayer horizontal: zonas info | seek | transporte -->
+        <div class="mp" style="height:76px">
+          <div class="hit" style="left:14px;top:10px;width:56px;height:56px"><span class="tag">portada 56dp · abre álbum</span></div>
+          <div class="cover">FP</div>
+          <div class="info">
+            <div class="title">11 y 6</div>
+            <div class="artist">Fito Páez · Tercer Mundo</div>
+          </div>
+          <div class="seek">
+            <span class="hit" style="left:0;top:-14px;width:100%;height:76px;border-radius:12px"><span class="tag">zona seek completa · 28dp de alto</span></span>
+            <span class="t">1:12</span>
+            <div class="track"><div class="rail"><div class="fill"></div></div></div>
+            <span class="t">-3:23</span>
+          </div>
+          <div class="transport">
+            <button class="btn" type="button" aria-label="Pista anterior">
+              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg>
+            </button>
+            <button class="btn play" type="button" aria-label="Pausar">
+              <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+            </button>
+            <button class="btn" type="button" aria-label="Pista siguiente">
+              <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+            </button>
+            <span class="hit bottom" style="left:-4px;top:-6px;width:196px;height:68px"><span class="tag">prev 56 · play 64 · next 56 · separación 8dp</span></span>
+          </div>
+        </div>
+        <nav class="navbar" aria-label="Navegación principal">
+          <span class="navitem active"><span class="dot"></span>Inicio</span>
+          <span class="navitem"><span class="dot"></span>Explorar</span>
+          <span class="navitem"><span class="dot"></span>Ajustes</span>
+        </nav>
+      </div>
+    </div>
+    <figcaption>TABLET 10" HORIZONTAL · 1280dp</figcaption>
+  </figure>
+
+  <!-- ══ TABLET VERTICAL · 800dp (misma anatomía) ══ -->
+  <figure class="frame">
+    <div class="screen" style="width:600px;height:700px">
+      <div class="appbar">
+        <span class="logo">VELODROME</span>
+        <div class="search">Buscar…</div>
+      </div>
+      <div class="grid cols2">
+        <div class="card"><div class="cover g6">FP</div><div class="name">Tercer Mundo</div><div class="artist">Fito Páez</div></div>
+        <div class="card"><div class="cover g5">SS</div><div class="name">Soda Stereo</div><div class="artist">Gustavo Cerati</div></div>
+        <div class="card"><div class="cover g1">CA</div><div class="name">Canción para Animales</div><div class="artist">Ciro y los Persas</div></div>
+        <div class="card"><div class="cover g4">BC</div><div class="name">El Intelectual</div><div class="artist">Bandalos Chinos</div></div>
+      </div>
+
+      <div style="margin-top:auto">
+        <!-- miniplayer vertical: mismas zonas, seek plegado al borde inferior -->
+        <div class="mp" style="height:76px">
+          <div class="hit" style="left:14px;top:10px;width:56px;height:56px"><span class="tag">portada 56dp</span></div>
+          <div class="cover">FP</div>
+          <div class="info" style="width:auto;flex:1">
+            <div class="title">11 y 6</div>
+            <div class="artist">Fito Páez · Tercer Mundo</div>
+          </div>
+          <div class="transport">
+            <button class="btn" type="button" aria-label="Pista anterior">
+              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6L18 6v12z"/></svg>
+            </button>
+            <button class="btn play" type="button" aria-label="Pausar">
+              <svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+            </button>
+            <button class="btn" type="button" aria-label="Pista siguiente">
+              <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+            </button>
+          </div>
+          <!-- seek plegado: línea interactiva en el borde inferior de la tira -->
+          <div style="position:absolute;left:14px;right:14px;bottom:4px;height:4px;border-radius:999px;background:var(--surface2)">
+            <div style="width:26%;height:100%;border-radius:999px;background:var(--accent)"></div>
+          </div>
+          <span class="hit bottom" style="left:0;bottom:-14px;width:100%;height:16px;border-radius:8px">
+            <span class="tag">seek interactivo pegado al borde · hit 20dp × ancho completo</span>
+          </span>
+        </div>
+        <nav class="navbar" aria-label="Navegación principal">
+          <span class="navitem active"><span class="dot"></span>Inicio</span>
+          <span class="navitem"><span class="dot"></span>Explorar</span>
+          <span class="navitem"><span class="dot"></span>Ajustes</span>
+        </nav>
+      </div>
+    </div>
+    <figcaption>TABLET VERTICAL · 800dp</figcaption>
+  </figure>
+</main>
+
+<footer>
+  <div>
+    <h2>La idea</h2>
+    <ul>
+      <li>La tira crece solo <strong>68 → 76dp</strong>, pero se reparte en <strong>tres zonas</strong>: información, seek central y transporte a la derecha.</li>
+      <li>El seek pasa de línea decorativa de 2dp a <strong>scrubber real</strong> con thumb: la zona central entera (28dp × ~600dp) es táctil.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Accesibilidad sin agrandar lo visual</h2>
+    <ul>
+      <li>Iconos siguen en <strong>26–30dp</strong>; lo que crece es el <span class="accent">hit-area (56–64dp)</span> y la separación entre botones.</li>
+      <li>Cumple y supera el mínimo Material 48dp; el pulgar tiene una superficie continua para errar sin puntería fina.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Unificación H/V</h2>
+    <ul>
+      <li><strong>Mismo árbol de componentes</strong>: portada, info, transporte y seek. En vertical el seek se pliega al borde inferior y el info toma el ancho sobrante.</li>
+      <li>Cero variante nueva: un solo <code>MiniPlayer</code> con un parámetro de layout.</li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
