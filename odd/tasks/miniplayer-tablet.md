@@ -16,10 +16,10 @@ usuario lo pruebe antes de integrar nada a `master`.
 
 ## Tasks
 
-- **T1 (S4)** — Seek interactivo en el `MiniPlayer` + wiring de `seekTo` hasta el reproductor (interfaz `PlayerManager`, `SharedPlayerViewModel`, host en `VelodromeApp.kt`). Función pura nueva `seekTargetMs(fraction, durationSec)` con test. Ruta: `gentle-ai-worker`. Commit: pendiente.
-- **T2 (S1, S2)** — Hit-areas del transporte 56/64dp con iconos sin cambiar, portada 56dp. Ruta: `gentle-ai-worker`. Commit: pendiente.
-- **T3 (S3)** — Unificación H/V por `currentWindowWidthSizeClass`; `Compact` intacto. Ruta: `gentle-ai-worker`. Commit: pendiente.
-- **T4 (S2, S4)** — Tests JVM espejo (funciones puras + layout) y strings de accesibilidad en `values/` y `values-en/`. Ruta: `gentle-ai-worker`. Commit: pendiente.
+- **T1 (S4)** — Seek interactivo en el `MiniPlayer` + wiring de `seekTo` hasta el reproductor (interfaz `PlayerManager`, `SharedPlayerViewModel`, host en `VelodromeApp.kt`). Función pura nueva `seekTargetMs(fraction, durationSec)` con test. Ruta: `gentle-ai-worker`. Commit: e0bc609a9248.
+- **T2 (S1, S2)** — Hit-areas del transporte 56/64dp con iconos sin cambiar, portada 56dp. Ruta: `gentle-ai-worker`. Commit: e0bc609a9248.
+- **T3 (S3)** — Unificación H/V por `currentWindowWidthSizeClass`; `Compact` intacto. Ruta: `gentle-ai-worker`. Commit: e0bc609a9248.
+- **T4 (S2, S4)** — Tests JVM espejo (funciones puras + layout) y strings de accesibilidad en `values/` y `values-en/`. Ruta: `gentle-ai-worker`. Commit: e0bc609a9248.
 
 ## Log
 
@@ -28,3 +28,5 @@ usuario lo pruebe antes de integrar nada a `master`.
 - **L3** (usuario): "implementalo la 01, pero la version anterior con la barra interactiva. en rama separada y lo pruebo" — decisión final: artboard 01 en su versión original con seek interactivo, rama `feature/miniplayer-tablet`. Se descartó la variante sin scrubber de L2.
 - Diseño elegido: `design/tablet-miniplayer/01-barra-por-zonas.html`; `02-riel-lateral.html` y `03-tira-expansible.html` quedan como alternativas descartadas.
 - Devolución del tap sobre la portada: abre el reproductor igual que el resto de la tira (no navega al álbum; anotación del artboard descartada para no sumar alcance).
+- **L4** (evidencia): implementación completa en el commit e0bc609a9248 — RED/GREEN/PRESERVE documentado por el writer, 497 tests y `lintDebug` verdes, spot-check del padre confirmó (BUILD SUCCESSFUL). Desvíos honestos del mock: tira Medium de 84dp (el artboard decía 76dp) para que el hit de 64dp no solape el seek; `PlayerManager.seekTo` ya existía y no se tocó; el gesto seek vs. clickable externo no tiene test instrumentado — queda cubierto por la prueba del usuario en tablet (S5).
+- **L5** (slice): unidad única de ~1550 líneas (≈635 Kotlin + tests + feature doc + 3 artboards HTML); supera la rebanada de ~400 líneas porque incluye los artefactos de diseño como evidencia. La forma de entrega (PR/merge a master) la decide el usuario al probar.
