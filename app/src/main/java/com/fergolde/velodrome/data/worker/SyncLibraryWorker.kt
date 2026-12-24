@@ -4,12 +4,10 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -31,7 +29,6 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.concurrent.TimeUnit
 
 @HiltWorker
 class SyncLibraryWorker @AssistedInject constructor(
@@ -46,41 +43,40 @@ class SyncLibraryWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            // Must run before any incremental decision: a server-side ID
-            // migration wipes local data and zeroes the sync stamps, so the
-            // full-sync path below picks the reset up in this same run.
-            checkServerMigration()
-
-            val forceFullSync = inputData.getBoolean(KEY_FORCE_FULL_SYNC, false)
-            val lastSyncTimestamp = if (forceFullSync) {
-                settingsRepository.setLastSyncTimestamp(0)
-                settingsRepository.setLastSyncOffset(0)
-                0L
-            } else {
-                settingsRepository.lastSyncTimestamp.first()
-            }
-            val lastSyncOffset = settingsRepository.lastSyncOffset.first()
-            val now = System.currentTimeMillis()
-            val lastServerCheckAt = if (lastSyncTimestamp > 0) {
-                settingsRepository.lastServerCheckAt.first()
-            } else {
-                0L
-            }
+            val manualSync = inputData.getBoolean(KEY_MANUAL_SYNC, false)
+            var lastSyncTimestamp = settingsRepository.lastSyncTimestamp.first()
+            var lastSyncOffset = settingsRepository.lastSyncOffset.first()
+            val syncIntervalHours = settingsRepository.syncIntervalHours.first()
 
             // La decisión de ruta es pura ([decideSyncRoute]); aquí solo se
-            // ejecuta lo que dicta. Con sync previo (ts > 0) y ventana vencida
-            // se reconcilia la biblioteca completa desde el offset 0, sin
-            // preguntar antes si el servidor cambió: el probe de
-            // `getIndexes(ifModifiedSince)` no refleja el reemplazo de archivos
-            // dentro de un álbum existente, así que fiarse de él dejaba
-            // álbumes fantasma sin podar hasta el forzado de 24 h (S3).
-            // Empezar en 0 es lo que habilita la poda de T1, y el throttle es
-            // el único límite de coste.
-            val decision = decideSyncRoute(
+            // ejecuta lo que dicta. Dentro de la ventana configurada desde el
+            // último sync completo exitoso la corrida no toca la red (S7):
+            // ni siquiera el sondeo de migración, que solo corre cuando hay
+            // barrido debido, manual o primer sync.
+            var decision = decideSyncRoute(
                 lastSyncTimestamp = lastSyncTimestamp,
                 lastSyncOffset = lastSyncOffset,
-                lastServerCheckAt = lastServerCheckAt,
-                now = now
+                syncIntervalHours = syncIntervalHours,
+                now = System.currentTimeMillis(),
+                manualSync = manualSync
+            )
+            if (decision.route == SyncRoute.SKIP) {
+                return@withContext Result.success()
+            }
+
+            // Must run before the sweep: a server-side ID migration wipes
+            // local data and zeroes the sync stamps, so the stamps are
+            // re-read below and this same run picks the reset up.
+            checkServerMigration()
+
+            lastSyncTimestamp = settingsRepository.lastSyncTimestamp.first()
+            lastSyncOffset = settingsRepository.lastSyncOffset.first()
+            decision = decideSyncRoute(
+                lastSyncTimestamp = lastSyncTimestamp,
+                lastSyncOffset = lastSyncOffset,
+                syncIntervalHours = syncIntervalHours,
+                now = System.currentTimeMillis(),
+                manualSync = manualSync
             )
             when (decision.route) {
                 SyncRoute.SKIP -> Result.success()
@@ -100,9 +96,9 @@ class SyncLibraryWorker @AssistedInject constructor(
      * Barrido completo de artistas y álbumes. El offset de cada página se
      * persiste según llega (reanudación tras un corte) y los sellos finales
      * solo aterrizan si AMBOS flujos tienen éxito: si algo falla, el offset
-     * queda en la última página procesada, sin reset a 0 ni sellos nuevos,
-     * y la próxima ejecución reintenta — reanuda si nunca hubo sync, o
-     * reconcilia desde 0 si la ejecución era debida (S3).
+     * queda en la última página procesada, sin reset a 0 ni sello de tiempo
+     * nuevo, y la próxima ejecución reintenta — reanuda si nunca hubo sync, o
+     * reconcilia desde 0 si la ejecución era debida (S3, S7).
      * Artistas y álbumes son tablas/endpoints independientes: se lanzan en
      * concurrencia para pagar el flujo lento, no la suma de ambos.
      */
@@ -126,12 +122,11 @@ class SyncLibraryWorker @AssistedInject constructor(
             return@coroutineScope classifySyncError(albumsResult.exceptionOrNull())
         }
 
-        // Barrido completo y exitoso: el offset vuelve a 0. Un reinicio desde
-        // el offset persistido necesitaría la poda de T1, que exige empezar
-        // en 0, y reconciliar desde ahí siempre es seguro.
+        // Barrido completo y exitoso: el offset vuelve a 0 y recién ahora se
+        // escribe el sello de tiempo; un fallo deja ambos intactos para que
+        // la próxima apertura reintente (S7).
         settingsRepository.setLastSyncOffset(0)
         settingsRepository.setLastSyncTimestamp(System.currentTimeMillis())
-        settingsRepository.setLastServerCheckAt(System.currentTimeMillis())
         Result.success()
     }
 
@@ -153,9 +148,12 @@ class SyncLibraryWorker @AssistedInject constructor(
     }
 
     companion object {
-        private const val KEY_FORCE_FULL_SYNC = "force_full_sync"
+        private const val KEY_MANUAL_SYNC = "manual_sync"
 
         const val WORK_NAME_IMMEDIATE = "sync_library_immediate"
+
+        // Nombre del trabajo periódico eliminado (S8): se conserva solo para
+        // cancelarlo en instalaciones que ya lo tienen registrado.
         const val WORK_NAME_PERIODIC = "sync_library_periodic"
 
         private fun networkConstraints() = Constraints.Builder()
@@ -170,33 +168,27 @@ class SyncLibraryWorker @AssistedInject constructor(
                 .enqueueUniqueWork(WORK_NAME_IMMEDIATE, ExistingWorkPolicy.KEEP, request)
         }
 
-        fun enqueuePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<SyncLibraryWorker>(24, TimeUnit.HOURS)
-                .setInputData(workDataOf(KEY_FORCE_FULL_SYNC to true))
+        /** Sync manual (S9): fuerza la reconciliación completa ignorando la ventana. */
+        fun enqueueManual(context: Context) {
+            val request = OneTimeWorkRequestBuilder<SyncLibraryWorker>()
+                .setInputData(workDataOf(KEY_MANUAL_SYNC to true))
                 .setConstraints(networkConstraints())
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork(
-                    WORK_NAME_PERIODIC,
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    request
-                )
+                .enqueueUniqueWork(WORK_NAME_IMMEDIATE, ExistingWorkPolicy.REPLACE, request)
         }
     }
 }
 
-/** Hueco mínimo entre reconciliaciones completas (15 minutos): el throttle es el único límite de coste del sync debido (S3). */
-internal const val SYNC_CHECK_INTERVAL_MS = 15L * 60 * 1000
-
 /** Ruta que toma una ejecución del worker (ver [decideSyncRoute]). */
 internal enum class SyncRoute {
-    /** Nada que hacer: aún dentro de la ventana de throttle. */
+    /** Nada que hacer: aún dentro de la ventana de sincronización. */
     SKIP,
 
     /** Nunca hubo sync completo: barrido reanudando en el offset persistido. */
     FULL_SYNC,
 
-    /** Ejecución debida: barrido completo desde el offset 0 para reconciliar (S3). */
+    /** Ejecución debida o manual: barrido completo desde el offset 0 para reconciliar (S3). */
     RECONCILE_FULL
 }
 
@@ -204,35 +196,43 @@ internal enum class SyncRoute {
 internal data class SyncDecision(val route: SyncRoute, val startOffset: Int)
 
 /**
- * Decide la ruta de una ejecución del sync a partir de los sellos persistidos.
+ * Decide la ruta de una ejecución del sync a partir de los sellos persistidos
+ * y la ventana configurada en horas.
  *
  * Es una función pura de nivel superior, sin estado ni dependencias de
  * Android, para fijar la política con tests JVM sin levantar el worker:
  *
- *  - Sin sync previo (`lastSyncTimestamp <= 0`): [SyncRoute.FULL_SYNC]
- *    reanudando en el offset persistido (0 si la migración o el forzado lo
- *    resetearon). El worker no lee el sello de sondeo en este caso.
- *  - Con sync previo y dentro de la ventana de throttle: [SyncRoute.SKIP]
- *    — abrir la app no cuesta red.
+ *  - Sin sync previo (`lastSyncTimestamp <= 0`) y sin forzado manual:
+ *    [SyncRoute.FULL_SYNC] reanudando en el offset persistido.
+ *  - Con el flag manual: [SyncRoute.RECONCILE_FULL] desde 0, ignorando la
+ *    ventana y el offset persistido.
+ *  - Con sync previo y dentro de la ventana (`now - lastSyncTimestamp`
+ *    menor que las horas configuradas): [SyncRoute.SKIP] — abrir la app
+ *    no cuesta red.
  *  - Con sync previo y ventana vencida: [SyncRoute.RECONCILE_FULL]
  *    forzando `startOffset = 0` e ignorando el persistido, sin sondear al
  *    servidor: el `getIndexes(ifModifiedSince)` de Navidrome no refleja el
  *    reemplazo de archivos dentro de un álbum existente, así que ese probe
  *    no puede decidir si hace falta reconciliar. Empezar en 0 cumple la
  *    puerta de poda de T1 (`startOffset == 0` en `AlbumRepositoryImpl`) y
- *    el barrido ve la biblioteca entera antes de podar (S1, S3, S6).
+ *    el barrido ve la biblioteca entera antes de podar (S1, S3, S6, S7).
  */
 internal fun decideSyncRoute(
     lastSyncTimestamp: Long,
     lastSyncOffset: Int,
-    lastServerCheckAt: Long,
+    syncIntervalHours: Int,
     now: Long,
-    syncCheckIntervalMs: Long = SYNC_CHECK_INTERVAL_MS
+    manualSync: Boolean = false
 ): SyncDecision {
+    if (manualSync) {
+        return SyncDecision(SyncRoute.RECONCILE_FULL, startOffset = 0)
+    }
     if (lastSyncTimestamp <= 0L) {
         return SyncDecision(SyncRoute.FULL_SYNC, startOffset = lastSyncOffset)
     }
-    if (now - lastServerCheckAt < syncCheckIntervalMs) {
+    val syncIntervalMs =
+        syncIntervalHours.coerceIn(1, 168).toLong() * 60L * 60L * 1000L
+    if (now - lastSyncTimestamp < syncIntervalMs) {
         return SyncDecision(SyncRoute.SKIP, startOffset = lastSyncOffset)
     }
     return SyncDecision(SyncRoute.RECONCILE_FULL, startOffset = 0)
