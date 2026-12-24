@@ -17,7 +17,7 @@ Reemplazar archivos de música por versiones de mayor calidad deja álbumes fant
 - T2: S2 — reemplazo transaccional de los tracks de un álbum en `syncTracksForAlbum` + tests. commit: e0428aa.
 - T3: S3 — el sync incremental reconcilia la biblioteca cuando el servidor cambia + tests. commit: 80d41e6.
 - T4: S4 — evictar el audio cacheado de los trackIds eliminados + tests. commit: c0e3d5a.
-- T5: S3 — reconciliación en cada sync debido sin depender de `getIndexes(ifModifiedSince)` + tests. commit: pendiente.
+- T5: S3 — reconciliación en cada sync debido sin depender de `getIndexes(ifModifiedSince)` + tests. commit: ad28423.
 
 ## Log
 
@@ -25,3 +25,4 @@ Reemplazar archivos de música por versiones de mayor calidad deja álbumes fant
 - L2: "implementalo desde una rama nueva"
 - L3: Evidencia de implementación (T1-T4 completadas). Límite de review-slice: un slice por commit de tarea (slice 1 = T1 71ebe07, slice 2 = T2 e0428aa, slice 3 = T3 80d41e6, slice 4 = T4 c0e3d5a), porque la rama suma unas 1300 líneas cambiadas en 4 commits y cada tarea se mantiene cerca del presupuesto de revisión de 400 líneas. Checks observados: `./gradlew :app:testDebugUnitTest` BUILD SUCCESSFUL (546 tests, 0 failures, 0 errors, 0 skipped), `./gradlew :app:compileDebugKotlin` BUILD SUCCESSFUL, `./gradlew :app:lintDebug` BUILD SUCCESSFUL (0 errors). T1, T2, T3 y T4 observaron RED antes de GREEN.
 - L4: "la a la descartamos, porque acabo de ver en navidrome que solo esta 1 vez. y no quiero hacer login porque pierde la gracia de la sincronizacion"
+- L5: Evidencia de implementación (T5 completada, commit ad28423, cubre S3). El álbum fantasma era local: el servidor listaba el álbum "11" de zpu una sola vez, pero la copia ya eliminada quedaba en la base local. La causa fue que el probe `getIndexes(ifModifiedSince)` nunca reportó el cambio, así que el worker omitía el barrido completo y el álbum local sobrevivía al sync. T5 elimina el probe del routing y reconcilia en cada sync debido: el throttle se acortó de 3 h a 15 min y el offset solo se reinicia tras un barrido completo y exitoso. RED observado antes de GREEN (3 de 11 casos de `SyncLibraryWorkerTest` fallaron contra el routing viejo del probe). Checks observados: `./gradlew :app:testDebugUnitTest` BUILD SUCCESSFUL (547 tests, 0 failures, 0 errors, 0 skipped) y `./gradlew :app:compileDebugKotlin` BUILD SUCCESSFUL.
