@@ -78,6 +78,12 @@
     <!-- Albums -->
     <string name="albums_search_hint">Search albums…</string>
     <string name="albums_unknown_title">Unknown Album</string>
+    <!-- Album sort order (S1/S5) -->
+    <string name="albums_sort_content_description">Sort albums</string>
+    <string name="albums_sort_title_asc">Name A-Z</string>
+    <string name="albums_sort_title_desc">Name Z-A</string>
+    <string name="albums_sort_year_asc">Year ↑</string>
+    <string name="albums_sort_year_desc">Year ↓</string>
 
     <!-- Artist Detail -->
     <string name="artist_detail_albums">Albums</string>

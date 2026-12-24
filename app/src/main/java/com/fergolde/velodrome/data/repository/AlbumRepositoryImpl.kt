@@ -11,6 +11,7 @@ import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.data.remote.dto.AlbumDetailDto
 import com.fergolde.velodrome.data.remote.dto.AlbumDto
 import com.fergolde.velodrome.domain.model.Album
+import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.domain.repository.AlbumRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -25,8 +26,8 @@ class AlbumRepositoryImpl @Inject constructor(
     private val genreCache: GenreCache? = null
 ) : AlbumRepository {
 
-    override fun getAlbumsPaged(): PagingSource<Int, Album> {
-        return AlbumPagingSource(localMusicDataSource)
+    override fun getAlbumsPaged(order: AlbumSortOrder): PagingSource<Int, Album> {
+        return AlbumPagingSource(localMusicDataSource, order)
     }
 
     override fun observeAlbumsChanged(): Flow<Unit> =
@@ -205,9 +206,13 @@ class AlbumRepositoryImpl @Inject constructor(
 
 /**
  * PagingSource that maps AlbumEntity to Album domain model.
+ *
+ * [order] se captura al construir la instancia: cada Pager lleva el suyo y
+ * no se comparte estado entre instancias.
  */
 class AlbumPagingSource(
-    private val localDataSource: LocalMusicDataSource
+    private val localDataSource: LocalMusicDataSource,
+    private val order: AlbumSortOrder = AlbumSortOrder.TITLE_ASC
 ) : PagingSource<Int, Album>() {
 
     override fun getRefreshKey(state: PagingState<Int, Album>): Int? {
@@ -223,7 +228,7 @@ class AlbumPagingSource(
             val pageSize = params.loadSize
             val offset = params.key ?: 0
 
-            val albums = localDataSource.getAlbumsPage(offset = offset, limit = pageSize)
+            val albums = localDataSource.getAlbumsPage(offset = offset, limit = pageSize, order = order)
 
             LoadResult.Page(
                 data = albums.map { it.toDomain() },
