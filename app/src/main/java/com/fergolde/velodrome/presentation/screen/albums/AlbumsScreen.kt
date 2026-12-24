@@ -294,20 +294,27 @@ fun AlbumGridCard(album: Album, onClick: () -> Unit = {}, onLongClick: () -> Uni
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
+            // Altura uniforme en toda la rejilla: portada cuadrada (1:1) y
+            // título y artista en una única línea con `lineHeight` fijo,
+            // así ninguna tarjeta crece por un título largo.
             Text(
                 text = album.title,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                lineHeight = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
                 text = album.artistName,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
