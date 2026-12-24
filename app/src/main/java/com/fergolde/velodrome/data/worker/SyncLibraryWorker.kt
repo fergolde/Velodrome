@@ -69,50 +69,24 @@ class SyncLibraryWorker @AssistedInject constructor(
 
             // La decisión de ruta es pura ([decideSyncRoute]); aquí solo se
             // ejecuta lo que dicta. Con sync previo (ts > 0) y ventana vencida
-            // toca sondear si el servidor cambió: sin cambios no hay trabajo
-            // (vía rápida, solo se adelanta el sello del sondeo), y con cambios
-            // se reconcilia la biblioteca completa desde el offset 0 en vez de
-            // quedarse ciego a borrados y renombrados insertando los últimos 50
-            // álbumes (S3). Empezar en 0 es lo que habilita la poda de T1.
-            val initialDecision = decideSyncRoute(
+            // se reconcilia la biblioteca completa desde el offset 0, sin
+            // preguntar antes si el servidor cambió: el probe de
+            // `getIndexes(ifModifiedSince)` no refleja el reemplazo de archivos
+            // dentro de un álbum existente, así que fiarse de él dejaba
+            // álbumes fantasma sin podar hasta el forzado de 24 h (S3).
+            // Empezar en 0 es lo que habilita la poda de T1, y el throttle es
+            // el único límite de coste.
+            val decision = decideSyncRoute(
                 lastSyncTimestamp = lastSyncTimestamp,
                 lastSyncOffset = lastSyncOffset,
                 lastServerCheckAt = lastServerCheckAt,
-                now = now,
-                hasServerChanged = null
+                now = now
             )
-            when (initialDecision.route) {
+            when (decision.route) {
                 SyncRoute.SKIP -> Result.success()
 
                 SyncRoute.FULL_SYNC, SyncRoute.RECONCILE_FULL ->
-                    runFullSync(initialDecision.startOffset)
-
-                SyncRoute.PROBE_NEEDED -> {
-                    // Un sondeo fallido se lee como «cambió» (la impl. ya devuelve
-                    // true ante error; el worker no se fía de que siempre sea así):
-                    // reconciliar de más es seguro, perderse un cambio no.
-                    val hasChanges = runCatchingWithCancellation {
-                        albumRepository.hasServerChangedSince(lastSyncTimestamp)
-                    }.getOrDefault(true)
-
-                    val decision = decideSyncRoute(
-                        lastSyncTimestamp = lastSyncTimestamp,
-                        lastSyncOffset = lastSyncOffset,
-                        lastServerCheckAt = lastServerCheckAt,
-                        now = now,
-                        hasServerChanged = hasChanges
-                    )
-                    when (decision.route) {
-                        SyncRoute.SKIP -> {
-                            settingsRepository.setLastServerCheckAt(now)
-                            Result.success()
-                        }
-                        SyncRoute.RECONCILE_FULL -> runFullSync(decision.startOffset)
-                        // Inalcanzables tras el sondeo; se deja éxito sin trabajo
-                        // antes que inventar una ruta.
-                        SyncRoute.FULL_SYNC, SyncRoute.PROBE_NEEDED -> Result.success()
-                    }
-                }
+                    runFullSync(decision.startOffset)
             }
 
         } catch (e: CancellationException) {
@@ -128,7 +102,7 @@ class SyncLibraryWorker @AssistedInject constructor(
      * solo aterrizan si AMBOS flujos tienen éxito: si algo falla, el offset
      * queda en la última página procesada, sin reset a 0 ni sellos nuevos,
      * y la próxima ejecución reintenta — reanuda si nunca hubo sync, o
-     * reconcilia desde 0 si el servidor había avisado de cambios (S3).
+     * reconcilia desde 0 si la ejecución era debida (S3).
      * Artistas y álbumes son tablas/endpoints independientes: se lanzan en
      * concurrencia para pagar el flujo lento, no la suma de ambos.
      */
@@ -211,21 +185,18 @@ class SyncLibraryWorker @AssistedInject constructor(
     }
 }
 
-/** Hueco mínimo entre sondeos de «¿cambió el servidor?» (3 horas). */
-internal const val SYNC_CHECK_INTERVAL_MS = 3L * 60 * 60 * 1000
+/** Hueco mínimo entre reconciliaciones completas (15 minutos): el throttle es el único límite de coste del sync debido (S3). */
+internal const val SYNC_CHECK_INTERVAL_MS = 15L * 60 * 1000
 
 /** Ruta que toma una ejecución del worker (ver [decideSyncRoute]). */
 internal enum class SyncRoute {
-    /** Nada que hacer: sin cambios, o aún dentro de la ventana de throttle. */
+    /** Nada que hacer: aún dentro de la ventana de throttle. */
     SKIP,
 
     /** Nunca hubo sync completo: barrido reanudando en el offset persistido. */
     FULL_SYNC,
 
-    /** Hay sync previo y toca sondear si el servidor cambió antes de decidir. */
-    PROBE_NEEDED,
-
-    /** El servidor cambió: barrido completo desde el offset 0 para reconciliar (S3). */
+    /** Ejecución debida: barrido completo desde el offset 0 para reconciliar (S3). */
     RECONCILE_FULL
 }
 
@@ -242,22 +213,20 @@ internal data class SyncDecision(val route: SyncRoute, val startOffset: Int)
  *    reanudando en el offset persistido (0 si la migración o el forzado lo
  *    resetearon). El worker no lee el sello de sondeo en este caso.
  *  - Con sync previo y dentro de la ventana de throttle: [SyncRoute.SKIP]
- *    sin sondear — abrir la app no cuesta red.
- *  - `hasServerChanged == null` significa «sondeo aún sin hacer»:
- *    [SyncRoute.PROBE_NEEDED]. El worker sondea y vuelve a llamar con el
- *    resultado (un fallo del sondeo llega como `true`).
- *  - Servidor sin cambios: [SyncRoute.SKIP] (vía rápida intacta).
- *  - Servidor con cambios: [SyncRoute.RECONCILE_FULL] forzando
- *    `startOffset = 0` e ignorando el persistido, para que la puerta de
- *    poda de T1 (`startOffset == 0` en `AlbumRepositoryImpl`) se cumpla y
- *    el barrido vea la biblioteca entera antes de podar (S1, S3, S6).
+ *    — abrir la app no cuesta red.
+ *  - Con sync previo y ventana vencida: [SyncRoute.RECONCILE_FULL]
+ *    forzando `startOffset = 0` e ignorando el persistido, sin sondear al
+ *    servidor: el `getIndexes(ifModifiedSince)` de Navidrome no refleja el
+ *    reemplazo de archivos dentro de un álbum existente, así que ese probe
+ *    no puede decidir si hace falta reconciliar. Empezar en 0 cumple la
+ *    puerta de poda de T1 (`startOffset == 0` en `AlbumRepositoryImpl`) y
+ *    el barrido ve la biblioteca entera antes de podar (S1, S3, S6).
  */
 internal fun decideSyncRoute(
     lastSyncTimestamp: Long,
     lastSyncOffset: Int,
     lastServerCheckAt: Long,
     now: Long,
-    hasServerChanged: Boolean?,
     syncCheckIntervalMs: Long = SYNC_CHECK_INTERVAL_MS
 ): SyncDecision {
     if (lastSyncTimestamp <= 0L) {
@@ -266,11 +235,7 @@ internal fun decideSyncRoute(
     if (now - lastServerCheckAt < syncCheckIntervalMs) {
         return SyncDecision(SyncRoute.SKIP, startOffset = lastSyncOffset)
     }
-    return when (hasServerChanged) {
-        null -> SyncDecision(SyncRoute.PROBE_NEEDED, startOffset = lastSyncOffset)
-        false -> SyncDecision(SyncRoute.SKIP, startOffset = lastSyncOffset)
-        true -> SyncDecision(SyncRoute.RECONCILE_FULL, startOffset = 0)
-    }
+    return SyncDecision(SyncRoute.RECONCILE_FULL, startOffset = 0)
 }
 
 /**
