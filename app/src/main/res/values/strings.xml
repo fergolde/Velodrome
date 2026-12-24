@@ -78,6 +78,12 @@
     <!-- Albums -->
     <string name="albums_search_hint">Buscar albumes…</string>
     <string name="albums_unknown_title">Álbum Desconocido</string>
+    <!-- Orden de álbumes (S1/S5) -->
+    <string name="albums_sort_content_description">Ordenar álbumes</string>
+    <string name="albums_sort_title_asc">Nombre A-Z</string>
+    <string name="albums_sort_title_desc">Nombre Z-A</string>
+    <string name="albums_sort_year_asc">Año ↑</string>
+    <string name="albums_sort_year_desc">Año ↓</string>
 
     <!-- Artist Detail -->
     <string name="artist_detail_albums">Álbumes</string>

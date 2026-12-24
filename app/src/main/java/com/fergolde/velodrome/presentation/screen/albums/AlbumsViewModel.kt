@@ -9,7 +9,9 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.fergolde.velodrome.domain.model.Album
+import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.domain.model.Track
+import com.fergolde.velodrome.domain.model.albumComparator
 import com.fergolde.velodrome.domain.repository.AlbumRepository
 import com.fergolde.velodrome.domain.usecase.TrackUseCases
 import com.fergolde.velodrome.presentation.player.PlayerManager
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
@@ -35,7 +38,9 @@ import javax.inject.Inject
 data class AlbumsUiState(
     val searchQuery: String = "",
     val searchResults: List<Album> = emptyList(),
-    val isSearching: Boolean = false
+    val isSearching: Boolean = false,
+    // El orden por defecto es título ascendente, el comportamiento actual (S2).
+    val sortOrder: AlbumSortOrder = AlbumSortOrder.TITLE_ASC
 )
 
 @HiltViewModel
@@ -52,12 +57,22 @@ class AlbumsViewModel @Inject constructor(
 
     private var pagingSource: androidx.paging.PagingSource<Int, Album>? = null
 
-    val pagedAlbums: Flow<PagingData<Album>> = Pager(
-        config = PagingConfig(pageSize = 20, prefetchDistance = 5, enablePlaceholders = false),
-        pagingSourceFactory = {
-            albumRepository.getAlbumsPaged().also { pagingSource = it }
+    // Al cambiar el orden se reinicia el Pager con una fuente nueva que ya
+    // captura el orden elegido; `pagingSource` sigue apuntando a la vigente
+    // para que `observeLibraryChanges()` pueda invalidarla.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pagedAlbums: Flow<PagingData<Album>> = _uiState
+        .map { it.sortOrder }
+        .distinctUntilChanged()
+        .flatMapLatest { order ->
+            Pager(
+                config = PagingConfig(pageSize = 20, prefetchDistance = 5, enablePlaceholders = false),
+                pagingSourceFactory = {
+                    albumRepository.getAlbumsPaged(order).also { pagingSource = it }
+                }
+            ).flow
         }
-    ).flow.cachedIn(viewModelScope)
+        .cachedIn(viewModelScope)
 
     init {
         observeSearch()
@@ -93,11 +108,27 @@ class AlbumsViewModel @Inject constructor(
                 }.collect { results ->
                     _uiState.update {
                         it.copy(
-                            searchResults = results,
+                            // La lista llega sin orden del repositorio: se
+                            // presenta con el orden vigente en pantalla (S3).
+                            searchResults = results.sortedWith(albumComparator(it.sortOrder)),
                             isSearching = searchQuery.value.isNotBlank()
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Cambia el orden de los álbumes (S1): reinicia el Pager paginado y
+     * reordena al instante los resultados de búsqueda ya en pantalla, sin
+     * esperar una nueva búsqueda ni el debounce (S3).
+     */
+    fun onSortOrderChange(order: AlbumSortOrder) {
+        _uiState.update {
+            it.copy(
+                sortOrder = order,
+                searchResults = it.searchResults.sortedWith(albumComparator(order))
+            )
         }
     }
 

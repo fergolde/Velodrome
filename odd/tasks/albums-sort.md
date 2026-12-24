@@ -13,7 +13,7 @@ Pantalla: `presentation/screen/albums/AlbumsScreen.kt`. Añade orden por nombre 
 ## Tasks
 
 - T1: S1, S2, S4 — dominio y datos: enum `AlbumSortOrder`, comparador puro, consultas DAO ordenadas con parámetros bound, datasource y `AlbumRepository.getAlbumsPaged(order)` + tests. commit: pendiente.
-- T2: S1, S2, S3, S5 — presentación: estado de orden en `AlbumsViewModel`, reinicio del Pager al cambiar el orden, menú de orden en `AlbumsScreen`, strings es/en + tests. commit: pendiente.
+- T2 (implementado): S1, S2, S3, S5 — presentación: estado de orden en `AlbumsViewModel`, reinicio del Pager al cambiar el orden, menú de orden en `AlbumsScreen`, strings es/en + tests. commit: pendiente.
 
 ## Log
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,8 +20,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -48,6 +56,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.fergolde.velodrome.R
 import com.fergolde.velodrome.domain.model.Album
+import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.presentation.components.UniversalOptionsSheet
 import com.fergolde.velodrome.presentation.components.VeloErrorWithRetry
 import com.fergolde.velodrome.presentation.components.VeloSearchBar
@@ -98,12 +107,23 @@ fun AlbumsScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp, vertical = 15.dp)
         ) {
-            VeloSearchBar(
-                query = uiState.searchQuery,
-                onQueryChange = viewModel::onSearchQueryChange,
-                onClearClick = { viewModel.onSearchQueryChange("") },
-                hint = stringResource(R.string.albums_search_hint),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    VeloSearchBar(
+                        query = uiState.searchQuery,
+                        onQueryChange = viewModel::onSearchQueryChange,
+                        onClearClick = { viewModel.onSearchQueryChange("") },
+                        hint = stringResource(R.string.albums_search_hint),
+                    )
+                }
+                AlbumsSortMenu(
+                    sortOrder = uiState.sortOrder,
+                    onSortOrderChange = viewModel::onSortOrderChange
+                )
+            }
             Spacer(modifier = Modifier.height(36.dp))
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -319,3 +339,53 @@ fun AlbumGridCard(album: Album, onClick: () -> Unit = {}, onLongClick: () -> Uni
         }
     }
 }
+
+/**
+ * Control de orden de la pantalla de álbumes (S1/S5): botón con el icono de
+ * orden que despliega las cuatro opciones, con marca en la vigente. Espejo
+ * de `ArtistSortMenu` del detalle de artista.
+ */
+@Composable
+private fun AlbumsSortMenu(
+    sortOrder: AlbumSortOrder,
+    onSortOrderChange: (AlbumSortOrder) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                Icons.AutoMirrored.Filled.Sort,
+                contentDescription = stringResource(R.string.albums_sort_content_description)
+            )
+        }
+
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            AlbumSortOrder.entries.forEach { order ->
+                DropdownMenuItem(
+                    text = { Text(albumSortOrderLabel(order)) },
+                    onClick = {
+                        expanded = false
+                        onSortOrderChange(order)
+                    },
+                    trailingIcon = {
+                        if (order == sortOrder) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** Texto visible de cada criterio de orden, resuelto en composición (S5). */
+@Composable
+private fun albumSortOrderLabel(order: AlbumSortOrder): String = stringResource(
+    when (order) {
+        AlbumSortOrder.TITLE_ASC -> R.string.albums_sort_title_asc
+        AlbumSortOrder.TITLE_DESC -> R.string.albums_sort_title_desc
+        AlbumSortOrder.YEAR_ASC -> R.string.albums_sort_year_asc
+        AlbumSortOrder.YEAR_DESC -> R.string.albums_sort_year_desc
+    }
+)
