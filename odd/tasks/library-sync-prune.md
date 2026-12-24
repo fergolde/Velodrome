@@ -13,12 +13,13 @@ Reemplazar archivos de música por versiones de mayor calidad deja álbumes fant
 
 ## Tasks
 
-- T1: S1, S5, S6 — reconciliar álbumes en el full sync: diff de ids locales contra los vistos en el barrido completo, borrado en chunks con parámetros bound, y poda de tracks y artistas sin álbumes que quedaron huérfanos + tests. commit: pendiente.
-- T2: S2 — reemplazo transaccional de los tracks de un álbum en `syncTracksForAlbum` + tests. commit: pendiente.
-- T3: S3 — el sync incremental reconcilia la biblioteca cuando el servidor cambia + tests. commit: pendiente.
-- T4: S4 — evictar el audio cacheado de los trackIds eliminados + tests. commit: pendiente.
+- T1: S1, S5, S6 — reconciliar álbumes en el full sync: diff de ids locales contra los vistos en el barrido completo, borrado en chunks con parámetros bound, y poda de tracks y artistas sin álbumes que quedaron huérfanos + tests. commit: 71ebe07.
+- T2: S2 — reemplazo transaccional de los tracks de un álbum en `syncTracksForAlbum` + tests. commit: e0428aa.
+- T3: S3 — el sync incremental reconcilia la biblioteca cuando el servidor cambia + tests. commit: 80d41e6.
+- T4: S4 — evictar el audio cacheado de los trackIds eliminados + tests. commit: c0e3d5a.
 
 ## Log
 
 - L1: "mientras termina el job, quiero que analices una situacion, estoy actualizando archivos de musica por otro de mayor calidad, es decir, misma cancion distinto archivo con mejor calidad. la app creo que no se entera bien de este cambio porque veo albumnes dupicados, uno vacio (el viejo que elimino) y el nuevo que si aparece"
 - L2: "implementalo desde una rama nueva"
+- L3: Evidencia de implementación (T1-T4 completadas). Límite de review-slice: un slice por commit de tarea (slice 1 = T1 71ebe07, slice 2 = T2 e0428aa, slice 3 = T3 80d41e6, slice 4 = T4 c0e3d5a), porque la rama suma unas 1300 líneas cambiadas en 4 commits y cada tarea se mantiene cerca del presupuesto de revisión de 400 líneas. Checks observados: `./gradlew :app:testDebugUnitTest` BUILD SUCCESSFUL (546 tests, 0 failures, 0 errors, 0 skipped), `./gradlew :app:compileDebugKotlin` BUILD SUCCESSFUL, `./gradlew :app:lintDebug` BUILD SUCCESSFUL (0 errors). T1, T2, T3 y T4 observaron RED antes de GREEN.
