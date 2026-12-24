@@ -44,6 +44,7 @@ import com.fergolde.velodrome.presentation.components.VeloSheetShape
 import com.fergolde.velodrome.ui.theme.DmSansFontFamily
 import com.fergolde.velodrome.ui.theme.SyneFontFamily
 import com.fergolde.velodrome.ui.theme.VeloPalette
+import kotlinx.coroutines.delay
 
 // ─── SCREEN ──────────────────────────────────────────────────────────────────
 
@@ -68,6 +69,15 @@ fun SettingsScreen(
         if (uiState.shouldLogout) {
             viewModel.logoutHandled()
             onLogout()
+        }
+    }
+
+    // Feedback breve tras pedir el sync manual: se muestra unos segundos
+    // y la señal de estado se limpia para volver a habilitar el botón.
+    LaunchedEffect(uiState.isManualSyncScheduled) {
+        if (uiState.isManualSyncScheduled) {
+            delay(3_000)
+            viewModel.manualSyncScheduledHandled()
         }
     }
 
@@ -394,6 +404,78 @@ fun SettingsScreen(
                         fontFamily = DmSansFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
+                    )
+                }
+            }
+
+            // Sync
+            VeloSettingsSection(eyebrow = stringResource(R.string.settings_sync)) {
+                SyncIntervalConfigRow(
+                    icon = Icons.Default.Schedule,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = stringResource(R.string.settings_sync_interval_title),
+                    subtitle = stringResource(R.string.settings_sync_interval_desc),
+                    currentValue = uiState.syncIntervalHours,
+                    options = listOf(1, 3, 6, 12, 24, 48),
+                    onValueChange = viewModel::setSyncIntervalHours,
+                )
+
+                Spacer(Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RowIcon(Icons.Default.Sync, MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_sync_manual_title),
+                            fontFamily = DmSansFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = VeloPalette.TextPrimary,
+                        )
+                        Text(
+                            stringResource(R.string.settings_sync_manual_desc),
+                            fontFamily = DmSansFontFamily,
+                            fontSize = 11.sp,
+                            color = VeloPalette.TextSecondary,
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { viewModel.syncNow() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    enabled = !uiState.isManualSyncScheduled,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    border = neutralOutlinedBorder(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(Icons.Default.Sync, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.settings_sync_manual_action),
+                        fontFamily = DmSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                }
+
+                if (uiState.isManualSyncScheduled) {
+                    Text(
+                        stringResource(R.string.settings_sync_manual_scheduled),
+                        fontFamily = DmSansFontFamily,
+                        fontSize = 11.sp,
+                        color = VeloPalette.TextTertiary,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
@@ -748,6 +830,81 @@ fun CacheConfigRow(
                             isCurrent  -> MaterialTheme.colorScheme.primary
                             else       -> VeloPalette.TextSecondary
                         },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─── SYNC INTERVAL CONFIG ROW ──────────────────────────────────────────────
+
+/**
+ * Selector de chips para la ventana de sincronización, con el mismo
+ * lenguaje visual que [CacheConfigRow] pero sin estado pendiente: la
+ * elección se persiste al instante.
+ */
+@Composable
+fun SyncIntervalConfigRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    currentValue: Int,
+    options: List<Int>,
+    onValueChange: (Int) -> Unit,
+) {
+    var selected by remember { mutableIntStateOf(currentValue) }
+    LaunchedEffect(currentValue) { selected = currentValue }
+
+    Column(modifier = Modifier.padding(vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RowIcon(icon, iconTint)
+            Column(Modifier.weight(1f)) {
+                Text(title, fontFamily = DmSansFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = VeloPalette.TextPrimary)
+                Text(subtitle, fontFamily = DmSansFontFamily, fontSize = 11.sp, color = VeloPalette.TextSecondary)
+            }
+            Text(
+                text = stringResource(R.string.settings_sync_interval_hours, selected),
+                fontFamily = DmSansFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { opt ->
+                val isSelected = opt == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else VeloPalette.Bg4,
+                    animationSpec = tween(180),
+                    label = "syncChipBg",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bgColor)
+                        .clickable { selected = opt; onValueChange(opt) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$opt",
+                        fontFamily = DmSansFontFamily,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 12.sp,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else VeloPalette.TextSecondary,
                     )
                 }
             }
