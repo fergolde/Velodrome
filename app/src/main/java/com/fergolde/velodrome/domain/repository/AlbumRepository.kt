@@ -2,6 +2,7 @@ package com.fergolde.velodrome.domain.repository
 
 import androidx.paging.PagingSource
 import com.fergolde.velodrome.domain.model.Album
+import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -10,8 +11,12 @@ import kotlinx.coroutines.flow.Flow
 interface AlbumRepository {
     /**
      * Paging source for efficient loading of albums.
+     *
+     * [order] queda capturado en la instancia devuelta: un Pager nuevo con
+     * otro orden crea un PagingSource nuevo. Por defecto es título
+     * ascendente, el comportamiento actual (S2).
      */
-    fun getAlbumsPaged(): PagingSource<Int, Album>
+    fun getAlbumsPaged(order: AlbumSortOrder = AlbumSortOrder.TITLE_ASC): PagingSource<Int, Album>
 
     /** Emits when the local albums table changes so paging can refresh. */
     fun observeAlbumsChanged(): Flow<Unit>

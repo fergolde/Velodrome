@@ -11,8 +11,36 @@ interface AlbumDao {
     @Query("SELECT * FROM albums ORDER BY title ASC")
     fun getAllAlbums(): Flow<List<AlbumEntity>>
 
-    @Query("SELECT * FROM albums ORDER BY title ASC LIMIT :limit OFFSET :offset")
-    suspend fun getAlbumsPage(offset: Int, limit: Int): List<AlbumEntity>
+    /**
+     * Páginas ordenadas de la biblioteca (S1, S4). Una consulta explícita por
+     * orden: nada de interpolar la columna de ordenación en el SQL, solo
+     * parámetros bound. Los empates se desempatan por título sin distinguir
+     * mayúsculas y luego por id, y en el orden por año los álbumes sin año
+     * van últimos en ambos sentidos (`year IS NULL` primero).
+     */
+    @Query(
+        "SELECT * FROM albums ORDER BY title COLLATE NOCASE ASC, id ASC " +
+            "LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getAlbumsPageByTitleAsc(offset: Int, limit: Int): List<AlbumEntity>
+
+    @Query(
+        "SELECT * FROM albums ORDER BY title COLLATE NOCASE DESC, id ASC " +
+            "LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getAlbumsPageByTitleDesc(offset: Int, limit: Int): List<AlbumEntity>
+
+    @Query(
+        "SELECT * FROM albums ORDER BY year IS NULL ASC, year ASC, " +
+            "title COLLATE NOCASE ASC, id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getAlbumsPageByYearAsc(offset: Int, limit: Int): List<AlbumEntity>
+
+    @Query(
+        "SELECT * FROM albums ORDER BY year IS NULL ASC, year DESC, " +
+            "title COLLATE NOCASE ASC, id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getAlbumsPageByYearDesc(offset: Int, limit: Int): List<AlbumEntity>
 
     @Query("SELECT * FROM albums WHERE title LIKE '%' || :query || '%' OR artistName LIKE '%' || :query || '%' ORDER BY title ASC")
     suspend fun searchAlbums(query: String): List<AlbumEntity>

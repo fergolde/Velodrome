@@ -4,6 +4,7 @@ import com.fergolde.velodrome.data.local.dao.AlbumDao
 import com.fergolde.velodrome.data.local.dao.ArtistDao
 import com.fergolde.velodrome.data.local.entity.AlbumEntity
 import com.fergolde.velodrome.data.local.entity.ArtistEntity
+import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,7 +30,20 @@ class LocalMusicDataSource @Inject constructor(
     // Albums
     fun observeAllAlbums(): Flow<List<AlbumEntity>> = albumDao.getAllAlbums()
 
-    suspend fun getAlbumsPage(offset: Int, limit: Int): List<AlbumEntity> = albumDao.getAlbumsPage(offset, limit)
+    /**
+     * Página de álbumes según [order]. El valor por defecto es
+     * [AlbumSortOrder.TITLE_ASC], el comportamiento que ya tenía la lista (S2).
+     */
+    suspend fun getAlbumsPage(
+        offset: Int,
+        limit: Int,
+        order: AlbumSortOrder = AlbumSortOrder.TITLE_ASC
+    ): List<AlbumEntity> = when (order) {
+        AlbumSortOrder.TITLE_ASC -> albumDao.getAlbumsPageByTitleAsc(offset, limit)
+        AlbumSortOrder.TITLE_DESC -> albumDao.getAlbumsPageByTitleDesc(offset, limit)
+        AlbumSortOrder.YEAR_ASC -> albumDao.getAlbumsPageByYearAsc(offset, limit)
+        AlbumSortOrder.YEAR_DESC -> albumDao.getAlbumsPageByYearDesc(offset, limit)
+    }
 
     suspend fun searchAlbums(query: String): List<AlbumEntity> = albumDao.searchAlbums(query)
 
