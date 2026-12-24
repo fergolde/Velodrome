@@ -40,11 +40,18 @@ class TrackRepositoryImplTest {
         val directoryDto = DirectoryDto(child = listOf(sampleSongDto))
         val dto = SubsonicResponseDto(status = "ok", directory = directoryDto)
         coEvery { api.getMusicDirectory("a1") } returns SubsonicResponse(dto)
-        coEvery { trackDao.insertTracks(any()) } just runs
+        coEvery { trackDao.getTrackIdsForAlbum("a1") } returns listOf("t1", "viejo")
+        coEvery { trackDao.replaceTracksForAlbum(any(), any()) } just runs
 
         val result = repository.syncTracksForAlbum("a1")
         assertTrue(result.isSuccess)
-        coVerify { trackDao.insertTracks(any()) }
+        // El reemplazo transaccional upserta el track actual y poda el obsoleto (S2).
+        coVerify(exactly = 1) {
+            trackDao.replaceTracksForAlbum(
+                match { tracks -> tracks.map { it.id } == listOf("t1") && tracks.all { it.albumId == "a1" } },
+                listOf(listOf("viejo"))
+            )
+        }
     }
 
     @Test
@@ -53,10 +60,17 @@ class TrackRepositoryImplTest {
         val directoryDto = DirectoryDto(child = listOf(dirSong))
         val dto = SubsonicResponseDto(status = "ok", directory = directoryDto)
         coEvery { api.getMusicDirectory("a1") } returns SubsonicResponse(dto)
+        coEvery { trackDao.getTrackIdsForAlbum("a1") } returns listOf("t1")
+        coEvery { trackDao.replaceTracksForAlbum(any(), any()) } just runs
 
         val result = repository.syncTracksForAlbum("a1")
         assertTrue(result.isSuccess)
+        // Sin canciones tras filtrar directorios: no se upserta nada y el
+        // track local queda obsoleto en la misma transacción (S2).
         coVerify(exactly = 0) { trackDao.insertTracks(any()) }
+        coVerify(exactly = 1) {
+            trackDao.replaceTracksForAlbum(emptyList(), listOf(listOf("t1")))
+        }
     }
 
     @Test

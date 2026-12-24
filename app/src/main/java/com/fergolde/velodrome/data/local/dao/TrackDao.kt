@@ -1,6 +1,7 @@
 package com.fergolde.velodrome.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.Query
 import com.fergolde.velodrome.data.local.entity.TrackEntity
@@ -43,6 +44,34 @@ interface TrackDao {
 
     @Upsert
     suspend fun insertTracks(tracks: List<TrackEntity>)
+
+    /** Ids locales de los tracks de un álbum (S2): base del diff de reconciliación. */
+    @Query("SELECT id FROM tracks WHERE albumId = :albumId")
+    suspend fun getTrackIdsForAlbum(albumId: String): List<String>
+
+    /**
+     * Borra tracks por ids con parámetros bound (S5). El llamante trocea la
+     * lista para no superar el límite de parámetros de SQLite.
+     */
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteTracksByIds(ids: List<String>)
+
+    /**
+     * Reemplazo transaccional de los tracks de un álbum (S2): en una sola
+     * transacción de Room borra los tracks obsoletos (ya troceados por el
+     * llamante, S5) y upserta los actuales, o no hace nada. Solo debe
+     * llamarse tras una respuesta exitosa y autoritativa del servidor (S6).
+     */
+    @Transaction
+    suspend fun replaceTracksForAlbum(
+        tracks: List<TrackEntity>,
+        staleTrackIdChunks: List<List<String>>
+    ) {
+        staleTrackIdChunks.forEach { chunk ->
+            if (chunk.isNotEmpty()) deleteTracksByIds(chunk)
+        }
+        if (tracks.isNotEmpty()) insertTracks(tracks)
+    }
 
     /**
      * Borra los tracks de los álbumes dados con parámetros bound (S5). El

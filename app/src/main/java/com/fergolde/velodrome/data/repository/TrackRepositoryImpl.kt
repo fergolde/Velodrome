@@ -38,14 +38,29 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
         }
     }
 
+    /**
+     * Sincroniza los tracks de un álbum reemplazando, no acumulando (S2):
+     * al terminar, los tracks locales del álbum coinciden exactamente con
+     * los que devuelve el servidor, en una sola transacción de Room.
+     *
+     * Solo se poda tras una respuesta exitosa y autoritativa para este
+     * álbum (S6): si `requireOk()` lanza o la petición falla, no se toca
+     * ningún track local. Una respuesta `ok` sin canciones —directorio
+     * ausente, sin hijos o solo con directorios filtrados— se interpreta
+     * como «el servidor ya no tiene canciones para este álbum» y limpia
+     * los tracks locales del álbum; ese comportamiento está fijado por
+     * test. Los borrados van troceados con parámetros bound (S5) y el diff
+     * solo lee ids de este álbum, así que nunca se tocan tracks de otros.
+     */
     override suspend fun syncTracksForAlbum(albumId: String): Result<Unit> {
         return runCatchingWithCancellation {
             val response = api.getMusicDirectory(albumId)
             response.requireOk()
 
             // Filtramos asegurando que solo procesamos archivos (isDir = false o null)
-            val songsList = response.response.directory?.child?.filter { it.isDir != true }
-                ?: return@runCatchingWithCancellation // Si no hay directorio o hijos, terminamos exitosamente
+            val songsList = response.response.directory?.child
+                ?.filter { it.isDir != true }
+                ?: emptyList()
 
             val entities = songsList.map { song ->
                 Track(
@@ -62,9 +77,13 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
                 ).toEntity()
             }
 
-            if (entities.isNotEmpty()) {
-                trackDao.insertTracks(entities)
-            }
+            val serverTrackIds = entities.map { it.id }.toSet()
+            val staleChunks = computeStaleTrackIds(
+                localTrackIds = trackDao.getTrackIdsForAlbum(albumId),
+                serverTrackIds = serverTrackIds
+            ).chunked(TRACK_PRUNE_CHUNK_SIZE)
+
+            trackDao.replaceTracksForAlbum(entities, staleChunks)
         }
     }
 
@@ -173,3 +192,16 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
         trackDao.insertTracks(tracks.map { it.toEntity() })
     }
 }
+
+/** Tamaño máximo de chunk al podar tracks: bound y muy por debajo del límite de parámetros de SQLite (S5). */
+internal const val TRACK_PRUNE_CHUNK_SIZE = 500
+
+/**
+ * Tracks locales del álbum que el servidor ya no devuelve (S2): la
+ * diferencia pura entre los ids locales del álbum y los del servidor.
+ * Función pura para que la regla sea testeable en JVM sin Room ni red.
+ */
+internal fun computeStaleTrackIds(
+    localTrackIds: List<String>,
+    serverTrackIds: Set<String>
+): List<String> = localTrackIds.filter { it !in serverTrackIds }
