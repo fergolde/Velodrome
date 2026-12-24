@@ -24,8 +24,10 @@ to the user's own server.
 ./gradlew :app:assembleRelease     # signed via Fernando.jks + keystore.properties / STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD env vars
 ```
 
-Update `versionName`/`versionCode` in `app/build.gradle.kts` when shipping
-user-visible behavior changes.
+Update `versionName` in `app/build.gradle.kts` on every user-visible
+change. Increment `versionCode` only when the change touches the
+database (Room schema, entity/DAO migration, or a migration that
+needs it); otherwise, change only `versionName`.
 
 ## Structure (`com.fergolde.velodrome`)
 
