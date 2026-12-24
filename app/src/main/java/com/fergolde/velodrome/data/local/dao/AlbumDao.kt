@@ -75,6 +75,17 @@ interface AlbumDao {
     @Query("SELECT MIN(year) FROM albums WHERE year IS NOT NULL AND year > 1950")
     suspend fun getMinYear(): Int?
 
+    /** Ids de todos los álbumes locales, para diffs de reconciliación (S1). */
+    @Query("SELECT id FROM albums")
+    suspend fun getAllAlbumIds(): List<String>
+
+    /**
+     * Borra álbumes por ids con parámetros bound (S5): Room expande la lista
+     * `IN (:ids)` sin interpolar nada en el SQL. El llamante trocea la lista.
+     */
+    @Query("DELETE FROM albums WHERE id IN (:ids)")
+    suspend fun deleteAlbumsByIds(ids: List<String>)
+
     @Query("DELETE FROM albums")
     suspend fun deleteAll()
 }

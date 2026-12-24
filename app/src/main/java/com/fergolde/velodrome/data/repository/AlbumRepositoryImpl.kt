@@ -145,11 +145,14 @@ class AlbumRepositoryImpl @Inject constructor(
             var offset = startOffset
             val pageSize = 500
             var totalSynced = 0
+            // Ids que el servidor devolvió en ESTA ejecución; la poda se decide contra este conjunto (S1, S6).
+            val seenAlbumIds = mutableSetOf<String>()
 
             while (true) {
                 val result = getAllAlbumsFromServer(offset = offset, size = pageSize)
                 val albums = result.getOrNull()
                     ?: throw result.exceptionOrNull() ?: Exception("Failed to fetch albums")
+                seenAlbumIds += albums.map { it.id }
 
                 if (albums.isEmpty() || albums.size < pageSize) {
                     // Guardar los últimos resultados si hay alguno
@@ -171,8 +174,41 @@ class AlbumRepositoryImpl @Inject constructor(
 
                 offset += pageSize
             }
+
+            // La poda (S6) solo es segura tras un barrido completo y exitoso:
+            //  - Si startOffset > 0 el sync es una reanudación (el worker guarda el offset por página);
+            //    las páginas anteriores no se vieron en esta ejecución y sus ids parecerían huérfanos.
+            //  - Si el servidor no devolvió ningún álbum, un listado vacío no puede leerse como
+            //    «la biblioteca desapareció»: se conserva todo lo local.
+            //  - Si una página falló, la excepción sale antes de llegar aquí y no se borra nada.
+            // Una página vacía o corta a mitad de camino tampoco llega a podar de más: el bucle
+            // solo termina tras procesar esa página, y los ids vistos en páginas previas ya están en el conjunto.
+            if (startOffset == 0 && seenAlbumIds.isNotEmpty()) {
+                pruneAlbumsMissingFromServer(seenAlbumIds)
+            }
             totalSynced
         }
+    }
+
+    /**
+     * Borra los álbumes locales que el servidor ya no devuelve (S1), junto con
+     * sus tracks y los artistas que quedan sin álbumes. Los borrados van en
+     * chunks de como máximo [ALBUM_PRUNE_CHUNK_SIZE] ids con parámetros bound
+     * (S5), muy por debajo del límite de parámetros de SQLite, y nunca tocan
+     * otras cuentas porque la biblioteca local es de la cuenta activa.
+     */
+    private suspend fun pruneAlbumsMissingFromServer(seenAlbumIds: Set<String>) {
+        val orphanIds = computeOrphanAlbumIds(
+            localAlbumIds = localMusicDataSource.getAllAlbumIds(),
+            seenAlbumIds = seenAlbumIds
+        )
+        if (orphanIds.isEmpty()) return
+        orphanIds.chunked(ALBUM_PRUNE_CHUNK_SIZE).forEach { chunk ->
+            // Primero los tracks: no dejar hijos huérfanos si el borrado del álbum falla a medias.
+            localMusicDataSource.deleteTracksByAlbumIds(chunk)
+            localMusicDataSource.deleteAlbumsByIds(chunk)
+        }
+        localMusicDataSource.deleteArtistsWithoutAlbums()
     }
 
     override suspend fun hasServerChangedSince(timestamp: Long): Boolean {
@@ -203,6 +239,19 @@ class AlbumRepositoryImpl @Inject constructor(
         return localMusicDataSource.getAlbumCount()
     }
 }
+
+/** Tamaño máximo de chunk al podar álbumes: bound y muy por debajo del límite de parámetros de SQLite (S5). */
+internal const val ALBUM_PRUNE_CHUNK_SIZE = 500
+
+/**
+ * Álbumes locales que no aparecieron en el barrido del servidor (S1): la
+ * diferencia pura entre los ids locales y los vistos. Función pura para que
+ * la regla sea testeable en JVM sin Room ni red.
+ */
+internal fun computeOrphanAlbumIds(
+    localAlbumIds: List<String>,
+    seenAlbumIds: Set<String>
+): List<String> = localAlbumIds.filter { it !in seenAlbumIds }
 
 /**
  * PagingSource that maps AlbumEntity to Album domain model.

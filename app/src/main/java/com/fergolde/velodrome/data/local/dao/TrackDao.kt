@@ -44,6 +44,13 @@ interface TrackDao {
     @Upsert
     suspend fun insertTracks(tracks: List<TrackEntity>)
 
+    /**
+     * Borra los tracks de los álbumes dados con parámetros bound (S5). El
+     * llamante trocea la lista para no superar el límite de parámetros.
+     */
+    @Query("DELETE FROM tracks WHERE albumId IN (:albumIds)")
+    suspend fun deleteTracksByAlbumIds(albumIds: List<String>)
+
     @Query("DELETE FROM tracks")
     suspend fun deleteAll()
 }

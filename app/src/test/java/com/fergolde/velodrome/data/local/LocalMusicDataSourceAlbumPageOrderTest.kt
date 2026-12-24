@@ -2,6 +2,7 @@ package com.fergolde.velodrome.data.local
 
 import com.fergolde.velodrome.data.local.dao.AlbumDao
 import com.fergolde.velodrome.data.local.dao.ArtistDao
+import com.fergolde.velodrome.data.local.dao.TrackDao
 import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
 import com.fergolde.velodrome.data.local.entity.AlbumEntity
 import com.fergolde.velodrome.domain.model.AlbumSortOrder
@@ -19,7 +20,7 @@ import org.junit.Test
 class LocalMusicDataSourceAlbumPageOrderTest {
 
     private val albumDao: AlbumDao = mockk()
-    private val dataSource = LocalMusicDataSource(mockk<ArtistDao>(), albumDao)
+    private val dataSource = LocalMusicDataSource(mockk<ArtistDao>(), albumDao, mockk<TrackDao>())
 
     private fun entity(id: String) = AlbumEntity(
         id = id,

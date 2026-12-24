@@ -2,6 +2,7 @@ package com.fergolde.velodrome.data.local.datasource
 
 import com.fergolde.velodrome.data.local.dao.AlbumDao
 import com.fergolde.velodrome.data.local.dao.ArtistDao
+import com.fergolde.velodrome.data.local.dao.TrackDao
 import com.fergolde.velodrome.data.local.entity.AlbumEntity
 import com.fergolde.velodrome.data.local.entity.ArtistEntity
 import com.fergolde.velodrome.domain.model.AlbumSortOrder
@@ -12,7 +13,8 @@ import javax.inject.Singleton
 @Singleton
 class LocalMusicDataSource @Inject constructor(
     private val artistDao: ArtistDao,
-    private val albumDao: AlbumDao
+    private val albumDao: AlbumDao,
+    private val trackDao: TrackDao
 ) {
     // Artists
     fun observeAllArtists(): Flow<List<ArtistEntity>> = artistDao.getAllArtists()
@@ -56,5 +58,18 @@ class LocalMusicDataSource @Inject constructor(
     suspend fun getMinYear(): Int? = albumDao.getMinYear()
 
     suspend fun insertAlbums(albums: List<AlbumEntity>) = albumDao.insertAlbums(albums)
+
+    /** Ids de todos los álbumes locales (S1): base del diff de reconciliación. */
+    suspend fun getAllAlbumIds(): List<String> = albumDao.getAllAlbumIds()
+
+    /** Borra álbumes por ids bound; el llamante trocea la lista (S5). */
+    suspend fun deleteAlbumsByIds(ids: List<String>) = albumDao.deleteAlbumsByIds(ids)
+
+    // Tracks huérfanos de los álbumes podados (S1). Mismo troceo por el llamante.
+    suspend fun deleteTracksByAlbumIds(albumIds: List<String>) =
+        trackDao.deleteTracksByAlbumIds(albumIds)
+
+    /** Poda los artistas que ya no tienen álbumes locales (S1). */
+    suspend fun deleteArtistsWithoutAlbums() = artistDao.deleteArtistsWithoutAlbums()
 
 }
