@@ -43,6 +43,8 @@ class AlbumRepositorySyncPruneTest {
     private fun stubLocal(localIds: List<String>) {
         coEvery { localDataSource.insertAlbums(any()) } returns Unit
         coEvery { localDataSource.getAllAlbumIds() } returns localIds
+        // Sin CacheManager inyectado la poda no evicta nada (S4), pero sí lee los ids.
+        coEvery { localDataSource.getTrackIdsForAlbumIds(any()) } returns emptyList()
         coEvery { localDataSource.deleteTracksByAlbumIds(any()) } returns Unit
         coEvery { localDataSource.deleteAlbumsByIds(any()) } returns Unit
         coEvery { localDataSource.deleteArtistsWithoutAlbums() } returns Unit

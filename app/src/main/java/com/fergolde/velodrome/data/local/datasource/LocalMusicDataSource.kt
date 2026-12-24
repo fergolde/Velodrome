@@ -65,6 +65,10 @@ class LocalMusicDataSource @Inject constructor(
     /** Borra álbumes por ids bound; el llamante trocea la lista (S5). */
     suspend fun deleteAlbumsByIds(ids: List<String>) = albumDao.deleteAlbumsByIds(ids)
 
+    /** Ids de los tracks de los álbumes dados (S4); mismo troceo por el llamante (S5). */
+    suspend fun getTrackIdsForAlbumIds(albumIds: List<String>): List<String> =
+        trackDao.getTrackIdsForAlbumIds(albumIds)
+
     // Tracks huérfanos de los álbumes podados (S1). Mismo troceo por el llamante.
     suspend fun deleteTracksByAlbumIds(albumIds: List<String>) =
         trackDao.deleteTracksByAlbumIds(albumIds)

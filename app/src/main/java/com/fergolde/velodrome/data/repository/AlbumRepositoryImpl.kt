@@ -1,5 +1,7 @@
 package com.fergolde.velodrome.data.repository
 
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
@@ -13,6 +15,8 @@ import com.fergolde.velodrome.data.remote.dto.AlbumDto
 import com.fergolde.velodrome.domain.model.Album
 import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.domain.repository.AlbumRepository
+import com.fergolde.velodrome.util.CacheManager
+import com.fergolde.velodrome.util.evictCachedAudioBestEffort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -20,10 +24,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+@OptIn(UnstableApi::class)
 class AlbumRepositoryImpl @Inject constructor(
     private val api: NavidromeApi,
     private val localMusicDataSource: LocalMusicDataSource,
-    private val genreCache: GenreCache? = null
+    private val genreCache: GenreCache? = null,
+    private val cacheManager: CacheManager? = null
 ) : AlbumRepository {
 
     override fun getAlbumsPaged(order: AlbumSortOrder): PagingSource<Int, Album> {
@@ -196,6 +202,10 @@ class AlbumRepositoryImpl @Inject constructor(
      * chunks de como máximo [ALBUM_PRUNE_CHUNK_SIZE] ids con parámetros bound
      * (S5), muy por debajo del límite de parámetros de SQLite, y nunca tocan
      * otras cuentas porque la biblioteca local es de la cuenta activa.
+     *
+     * Antes de borrar cada chunk se leen los ids de sus tracks (S4) para
+     * evictar su audio cacheado justo después de borrar las filas; la
+     * evicción es best-effort y nunca revierte ni tumba la poda.
      */
     private suspend fun pruneAlbumsMissingFromServer(seenAlbumIds: Set<String>) {
         val orphanIds = computeOrphanAlbumIds(
@@ -204,9 +214,12 @@ class AlbumRepositoryImpl @Inject constructor(
         )
         if (orphanIds.isEmpty()) return
         orphanIds.chunked(ALBUM_PRUNE_CHUNK_SIZE).forEach { chunk ->
+            // Ids de los tracks del chunk antes de borrarlos: base de la evicción (S4).
+            val removedTrackIds = localMusicDataSource.getTrackIdsForAlbumIds(chunk)
             // Primero los tracks: no dejar hijos huérfanos si el borrado del álbum falla a medias.
             localMusicDataSource.deleteTracksByAlbumIds(chunk)
             localMusicDataSource.deleteAlbumsByIds(chunk)
+            evictCachedAudioBestEffort(cacheManager, removedTrackIds)
         }
         localMusicDataSource.deleteArtistsWithoutAlbums()
     }

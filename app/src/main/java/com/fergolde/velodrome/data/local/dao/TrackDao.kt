@@ -50,6 +50,14 @@ interface TrackDao {
     suspend fun getTrackIdsForAlbum(albumId: String): List<String>
 
     /**
+     * Ids de los tracks de los álbumes dados (S4): se leen antes de podar
+     * esos álbumes para evictar su audio cacheado. Parámetros bound; el
+     * llamante trocea la lista para no superar el límite de SQLite (S5).
+     */
+    @Query("SELECT id FROM tracks WHERE albumId IN (:albumIds)")
+    suspend fun getTrackIdsForAlbumIds(albumIds: List<String>): List<String>
+
+    /**
      * Borra tracks por ids con parámetros bound (S5). El llamante trocea la
      * lista para no superar el límite de parámetros de SQLite.
      */

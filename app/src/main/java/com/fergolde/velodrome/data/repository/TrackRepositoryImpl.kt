@@ -12,6 +12,7 @@ import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.repository.TrackRepository
 import com.fergolde.velodrome.util.CacheManager
+import com.fergolde.velodrome.util.evictCachedAudioBestEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -78,12 +79,17 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
             }
 
             val serverTrackIds = entities.map { it.id }.toSet()
-            val staleChunks = computeStaleTrackIds(
+            val staleTrackIds = computeStaleTrackIds(
                 localTrackIds = trackDao.getTrackIdsForAlbum(albumId),
                 serverTrackIds = serverTrackIds
-            ).chunked(TRACK_PRUNE_CHUNK_SIZE)
+            )
+            val staleChunks = staleTrackIds.chunked(TRACK_PRUNE_CHUNK_SIZE)
 
             trackDao.replaceTracksForAlbum(entities, staleChunks)
+            // S4: con las filas ya borradas en la transacción, evictar el
+            // audio cacheado de esos ids. Best-effort: un fallo aquí nunca
+            // tumba el sync; la cancelación sí se propaga.
+            evictCachedAudioBestEffort(cacheManager, staleTrackIds)
         }
     }
 
