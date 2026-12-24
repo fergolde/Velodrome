@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.work.WorkManager
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -79,7 +80,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun triggerLibrarySync() {
+        // S8: sin sync periódico con la app cerrada. Se cancela el trabajo
+        // de 24 h que las instalaciones existentes ya tienen registrado y
+        // se encola el sync de apertura, que el worker rutea por ventana (S7).
+        WorkManager.getInstance(this)
+            .cancelUniqueWork(SyncLibraryWorker.WORK_NAME_PERIODIC)
         SyncLibraryWorker.enqueueImmediate(this)
-        SyncLibraryWorker.enqueuePeriodic(this)
     }
 }

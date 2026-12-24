@@ -84,6 +84,12 @@ interface SettingsRepository {
     val lastSyncOffset: Flow<Int>
 
     /**
+     * Ventana en horas entre sincronizaciones completas al abrir la app.
+     * Default: 12 horas.
+     */
+    val syncIntervalHours: Flow<Int>
+
+    /**
      * Timestamp of the last lightweight "has server changed?" probe (millis).
      * Used to throttle that check to once per window instead of every app open.
      * Default: 0L (never checked)
@@ -116,6 +122,9 @@ interface SettingsRepository {
     suspend fun setLastSyncTimestamp(timestamp: Long)
 
     suspend fun setLastSyncOffset(offset: Int)
+
+    /** Guarda la ventana de sincronización en horas, acotada entre 1 y 168. */
+    suspend fun setSyncIntervalHours(hours: Int)
 
     suspend fun setLastServerCheckAt(timestamp: Long)
 

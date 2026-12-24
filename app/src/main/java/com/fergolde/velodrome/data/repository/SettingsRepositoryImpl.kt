@@ -29,6 +29,7 @@ class SettingsRepositoryImpl @Inject constructor(
         val BASS_BOOST_ENABLED = booleanPreferencesKey("bass_boost_enabled")
         val LAST_SYNC_TIMESTAMP = longPreferencesKey("last_sync_timestamp")
         val LAST_SYNC_OFFSET = intPreferencesKey("last_sync_offset")
+        val SYNC_INTERVAL_HOURS = intPreferencesKey("sync_interval_hours")
         val LAST_SERVER_CHECK_AT = longPreferencesKey("last_server_check_at")
         val LAST_SERVER_VERSION = stringPreferencesKey("last_server_version")
     }
@@ -41,6 +42,7 @@ class SettingsRepositoryImpl @Inject constructor(
         const val DEFAULT_BASS_BOOST_ENABLED = false
         const val DEFAULT_LAST_SYNC_TIMESTAMP = 0L
         const val DEFAULT_LAST_SYNC_OFFSET = 0
+        const val DEFAULT_SYNC_INTERVAL_HOURS = 12
     }
 
     // --- Cache Settings ---
@@ -73,6 +75,11 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override val lastSyncOffset: Flow<Int> = dataStore.data
         .map { preferences -> preferences[PreferencesKeys.LAST_SYNC_OFFSET] ?: DEFAULT_LAST_SYNC_OFFSET }
+
+    override val syncIntervalHours: Flow<Int> = dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.SYNC_INTERVAL_HOURS] ?: DEFAULT_SYNC_INTERVAL_HOURS
+        }
 
     override val lastServerCheckAt: Flow<Long> = dataStore.data
         .map { preferences -> preferences[PreferencesKeys.LAST_SERVER_CHECK_AT] ?: DEFAULT_LAST_SYNC_TIMESTAMP }
@@ -125,6 +132,11 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setLastSyncOffset(offset: Int) {
         dataStore.edit { it[PreferencesKeys.LAST_SYNC_OFFSET] = offset }
+    }
+
+    override suspend fun setSyncIntervalHours(hours: Int) {
+        val safeHours = hours.coerceIn(1, 168)
+        dataStore.edit { it[PreferencesKeys.SYNC_INTERVAL_HOURS] = safeHours }
     }
 
     override suspend fun setLastServerCheckAt(timestamp: Long) {

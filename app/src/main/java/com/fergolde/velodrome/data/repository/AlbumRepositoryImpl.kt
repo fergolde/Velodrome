@@ -1,5 +1,7 @@
 package com.fergolde.velodrome.data.repository
 
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
@@ -13,6 +15,8 @@ import com.fergolde.velodrome.data.remote.dto.AlbumDto
 import com.fergolde.velodrome.domain.model.Album
 import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.domain.repository.AlbumRepository
+import com.fergolde.velodrome.util.CacheManager
+import com.fergolde.velodrome.util.evictCachedAudioBestEffort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -20,10 +24,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+@OptIn(UnstableApi::class)
 class AlbumRepositoryImpl @Inject constructor(
     private val api: NavidromeApi,
     private val localMusicDataSource: LocalMusicDataSource,
-    private val genreCache: GenreCache? = null
+    private val genreCache: GenreCache? = null,
+    private val cacheManager: CacheManager? = null
 ) : AlbumRepository {
 
     override fun getAlbumsPaged(order: AlbumSortOrder): PagingSource<Int, Album> {
@@ -145,11 +151,14 @@ class AlbumRepositoryImpl @Inject constructor(
             var offset = startOffset
             val pageSize = 500
             var totalSynced = 0
+            // Ids que el servidor devolvió en ESTA ejecución; la poda se decide contra este conjunto (S1, S6).
+            val seenAlbumIds = mutableSetOf<String>()
 
             while (true) {
                 val result = getAllAlbumsFromServer(offset = offset, size = pageSize)
                 val albums = result.getOrNull()
                     ?: throw result.exceptionOrNull() ?: Exception("Failed to fetch albums")
+                seenAlbumIds += albums.map { it.id }
 
                 if (albums.isEmpty() || albums.size < pageSize) {
                     // Guardar los últimos resultados si hay alguno
@@ -171,8 +180,48 @@ class AlbumRepositoryImpl @Inject constructor(
 
                 offset += pageSize
             }
+
+            // La poda (S6) solo es segura tras un barrido completo y exitoso:
+            //  - Si startOffset > 0 el sync es una reanudación (el worker guarda el offset por página);
+            //    las páginas anteriores no se vieron en esta ejecución y sus ids parecerían huérfanos.
+            //  - Si el servidor no devolvió ningún álbum, un listado vacío no puede leerse como
+            //    «la biblioteca desapareció»: se conserva todo lo local.
+            //  - Si una página falló, la excepción sale antes de llegar aquí y no se borra nada.
+            // Una página vacía o corta a mitad de camino tampoco llega a podar de más: el bucle
+            // solo termina tras procesar esa página, y los ids vistos en páginas previas ya están en el conjunto.
+            if (startOffset == 0 && seenAlbumIds.isNotEmpty()) {
+                pruneAlbumsMissingFromServer(seenAlbumIds)
+            }
             totalSynced
         }
+    }
+
+    /**
+     * Borra los álbumes locales que el servidor ya no devuelve (S1), junto con
+     * sus tracks y los artistas que quedan sin álbumes. Los borrados van en
+     * chunks de como máximo [ALBUM_PRUNE_CHUNK_SIZE] ids con parámetros bound
+     * (S5), muy por debajo del límite de parámetros de SQLite, y nunca tocan
+     * otras cuentas porque la biblioteca local es de la cuenta activa.
+     *
+     * Antes de borrar cada chunk se leen los ids de sus tracks (S4) para
+     * evictar su audio cacheado justo después de borrar las filas; la
+     * evicción es best-effort y nunca revierte ni tumba la poda.
+     */
+    private suspend fun pruneAlbumsMissingFromServer(seenAlbumIds: Set<String>) {
+        val orphanIds = computeOrphanAlbumIds(
+            localAlbumIds = localMusicDataSource.getAllAlbumIds(),
+            seenAlbumIds = seenAlbumIds
+        )
+        if (orphanIds.isEmpty()) return
+        orphanIds.chunked(ALBUM_PRUNE_CHUNK_SIZE).forEach { chunk ->
+            // Ids de los tracks del chunk antes de borrarlos: base de la evicción (S4).
+            val removedTrackIds = localMusicDataSource.getTrackIdsForAlbumIds(chunk)
+            // Primero los tracks: no dejar hijos huérfanos si el borrado del álbum falla a medias.
+            localMusicDataSource.deleteTracksByAlbumIds(chunk)
+            localMusicDataSource.deleteAlbumsByIds(chunk)
+            evictCachedAudioBestEffort(cacheManager, removedTrackIds)
+        }
+        localMusicDataSource.deleteArtistsWithoutAlbums()
     }
 
     override suspend fun hasServerChangedSince(timestamp: Long): Boolean {
@@ -203,6 +252,19 @@ class AlbumRepositoryImpl @Inject constructor(
         return localMusicDataSource.getAlbumCount()
     }
 }
+
+/** Tamaño máximo de chunk al podar álbumes: bound y muy por debajo del límite de parámetros de SQLite (S5). */
+internal const val ALBUM_PRUNE_CHUNK_SIZE = 500
+
+/**
+ * Álbumes locales que no aparecieron en el barrido del servidor (S1): la
+ * diferencia pura entre los ids locales y los vistos. Función pura para que
+ * la regla sea testeable en JVM sin Room ni red.
+ */
+internal fun computeOrphanAlbumIds(
+    localAlbumIds: List<String>,
+    seenAlbumIds: Set<String>
+): List<String> = localAlbumIds.filter { it !in seenAlbumIds }
 
 /**
  * PagingSource that maps AlbumEntity to Album domain model.

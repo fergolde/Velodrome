@@ -131,6 +131,14 @@
     <string name="settings_logout">Log Out</string>
     <string name="settings_logout_dialog_title">Log out?</string>
     <string name="settings_logout_dialog_message">Your credentials and local library will be deleted. Downloaded music is kept, but only for your account.</string>
+    <string name="settings_sync">Sync</string>
+    <string name="settings_sync_interval_title">Sync interval</string>
+    <string name="settings_sync_interval_desc">When you open the app, the library syncs if this many hours have passed since the last sync</string>
+    <string name="settings_sync_interval_hours">%1$d hours</string>
+    <string name="settings_sync_manual_title">Manual sync</string>
+    <string name="settings_sync_manual_desc">Forces a full library reconciliation right now</string>
+    <string name="settings_sync_manual_action">Sync now</string>
+    <string name="settings_sync_manual_scheduled">Sync scheduled</string>
 
     <!-- Common -->
     <string name="nav_back">Back</string>

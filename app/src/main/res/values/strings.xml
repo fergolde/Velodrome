@@ -132,6 +132,14 @@
     <string name="settings_logout">Cerrar sesión</string>
     <string name="settings_logout_dialog_title">¿Cerrar sesión?</string>
     <string name="settings_logout_dialog_message">Se borrarán tus credenciales y la biblioteca local. La música descargada se conserva, pero solo para tu cuenta.</string>
+    <string name="settings_sync">Sincronización</string>
+    <string name="settings_sync_interval_title">Intervalo de sincronización</string>
+    <string name="settings_sync_interval_desc">Al abrir la app, la biblioteca se sincroniza si han pasado estas horas desde la última sincronización</string>
+    <string name="settings_sync_interval_hours">%1$d horas</string>
+    <string name="settings_sync_manual_title">Sincronización manual</string>
+    <string name="settings_sync_manual_desc">Fuerza la reconciliación completa de la biblioteca ahora mismo</string>
+    <string name="settings_sync_manual_action">Sincronizar ahora</string>
+    <string name="settings_sync_manual_scheduled">Sincronización programada</string>
 
     <!-- Common -->
     <string name="nav_back">Atrás</string>

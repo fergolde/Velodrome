@@ -2,17 +2,20 @@ package com.fergolde.velodrome.presentation.screen.settings
 
 import androidx.compose.runtime.Immutable
 
+import android.content.Context
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
+import com.fergolde.velodrome.data.worker.SyncLibraryWorker
 import com.fergolde.velodrome.domain.repository.AccountDataRepository
 import com.fergolde.velodrome.domain.repository.SettingsRepository
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.CredentialsManager
 import com.fergolde.velodrome.util.LogSanitizer
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -44,7 +47,9 @@ data class SettingsUiState(
     val pendingMusicCacheGb: Int = 2,
     val hasPendingChanges: Boolean = false,
     val appVersion: String = "",
-    val shouldLogout: Boolean = false
+    val shouldLogout: Boolean = false,
+    val syncIntervalHours: Int = 12,
+    val isManualSyncScheduled: Boolean = false
 )
 
 /**
@@ -58,8 +63,16 @@ class SettingsViewModel @Inject constructor(
     private val cacheManager: CacheManager,
     private val credentialsManager: CredentialsManager,
     private val accountDataRepository: AccountDataRepository,
+    @ApplicationContext private val context: Context,
     @Named("appVersion") private val appVersion: String
 ) : ViewModel() {
+
+    /**
+     * Seam de encolado del sync manual: en producción delega en
+     * [SyncLibraryWorker.enqueueManual]; los tests lo sustituyen para
+     * verificar que la llamada llega sin tocar WorkManager.
+     */
+    internal var enqueueManualSync: (Context) -> Unit = SyncLibraryWorker::enqueueManual
 
     private val _currentCacheSizes = MutableStateFlow(Pair("0 MB", "0 GB"))
 
@@ -72,13 +85,16 @@ class SettingsViewModel @Inject constructor(
 
     private val _shouldLogout = MutableStateFlow(false)
 
+    private val _isManualSyncScheduled = MutableStateFlow(false)
+
     private data class PersistedSettings(
         val imageCacheSizeMb: Int,
         val musicCacheSizeGb: Int,
         val accentColor: String,
         val scrobbleEnabled: Boolean,
         val eqEnabled: Boolean,
-        val bassBoostEnabled: Boolean
+        val bassBoostEnabled: Boolean,
+        val syncIntervalHours: Int = 12
     )
 
     private data class LocalSettingsState(
@@ -107,6 +123,15 @@ class SettingsViewModel @Inject constructor(
         settings.copy(bassBoostEnabled = bassBoostEnabled)
     }
 
+    // combine admite como máximo 5 flows; la ventana de sync entra en un
+    // segundo escalón sobre la misma forma persistida.
+    private val persistedSettingsWithSync: Flow<PersistedSettings> = combine(
+        persistedSettings,
+        settingsRepository.syncIntervalHours
+    ) { settings, syncIntervalHours ->
+        settings.copy(syncIntervalHours = syncIntervalHours)
+    }
+
     private val localState: Flow<LocalSettingsState> = combine(
         _currentCacheSizes,
         _isClearingCache,
@@ -129,10 +154,11 @@ class SettingsViewModel @Inject constructor(
      * positional casts are needed when combining them.
      */
     val uiState: StateFlow<SettingsUiState> = combine(
-        persistedSettings,
+        persistedSettingsWithSync,
         localState,
-        _shouldLogout
-    ) { settings, local, shouldLogout ->
+        _shouldLogout,
+        _isManualSyncScheduled
+    ) { settings, local, shouldLogout, isManualSyncScheduled ->
         SettingsUiState(
             imageCacheSizeMb = settings.imageCacheSizeMb,
             musicCacheSizeGb = settings.musicCacheSizeGb,
@@ -147,7 +173,9 @@ class SettingsViewModel @Inject constructor(
             pendingMusicCacheGb = local.pendingMusicCacheGb,
             hasPendingChanges = local.hasPendingChanges,
             appVersion = appVersion,
-            shouldLogout = shouldLogout
+            shouldLogout = shouldLogout,
+            syncIntervalHours = settings.syncIntervalHours,
+            isManualSyncScheduled = isManualSyncScheduled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -248,6 +276,31 @@ class SettingsViewModel @Inject constructor(
 
     fun setBassBoostEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setBassBoostEnabled(enabled) }
+    }
+
+    /**
+     * Guarda la ventana de sincronización en horas (S9). Se persiste al
+     * instante: no necesita el diálogo de confirmación de la caché.
+     */
+    fun setSyncIntervalHours(hours: Int) {
+        viewModelScope.launch { settingsRepository.setSyncIntervalHours(hours) }
+    }
+
+    /**
+     * Fuerza una reconciliación completa de la biblioteca ahora mismo (S9),
+     * sin esperar a que venza la ventana configurada.
+     */
+    fun syncNow() {
+        enqueueManualSync(context)
+        _isManualSyncScheduled.value = true
+    }
+
+    /**
+     * Marca la señal de «sincronización programada» como atendida: la
+     * pantalla la activa unos segundos y luego la limpia.
+     */
+    fun manualSyncScheduledHandled() {
+        _isManualSyncScheduled.value = false
     }
 
     /**

@@ -35,5 +35,13 @@ class NavidromeCacheKeyFactory(
          */
         fun trackCacheKey(accountScope: String, trackId: String): String =
             "navidrome_${accountScope}_track_$trackId"
+
+        /**
+         * Claves de caché de varios tracks bajo un mismo [accountScope] (S4):
+         * exactamente [trackCacheKey] aplicado a cada id, en el mismo orden.
+         * Función pura para que la evicción sea testeable en JVM sin Media3.
+         */
+        fun trackCacheKeys(accountScope: String, trackIds: Collection<String>): List<String> =
+            trackIds.map { trackCacheKey(accountScope, it) }
     }
 }

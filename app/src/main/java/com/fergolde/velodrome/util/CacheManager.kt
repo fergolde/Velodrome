@@ -2,6 +2,7 @@ package com.fergolde.velodrome.util
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import coil3.ImageLoader
 import coil3.imageLoader
@@ -115,6 +116,21 @@ class CacheManager @Inject constructor(
         }
     }
 
+    /**
+     * Evicta el audio cacheado de los tracks dados (S4): solo entradas de la
+     * caché musical de la cuenta activa, nunca datos del usuario. Las claves
+     * se construyen con el scope de [CredentialsManager.getAccountScope()],
+     * el mismo que usó la escritura, así que jamás se toca la caché de otra
+     * cuenta. Es trabajo de disco: va a [Dispatchers.IO].
+     */
+    suspend fun evictCachedAudioForTracks(trackIds: Collection<String>) =
+        withContext(Dispatchers.IO) {
+            if (trackIds.isEmpty()) return@withContext
+            NavidromeCacheKeyFactory
+                .trackCacheKeys(credentialsManager.getAccountScope(), trackIds)
+                .forEach { key -> simpleCache.removeResource(key) }
+        }
+
     /** Updates music cache limit and evicts oldest spans immediately when needed. */
     suspend fun setMusicCacheLimitGb(sizeGb: Int) = withContext(Dispatchers.IO) {
         val limitBytes = sizeGb.coerceIn(0, 20).toLong() * 1024 * 1024 * 1024
@@ -180,5 +196,23 @@ class CacheManager @Inject constructor(
             bytes >= 1024 -> String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0)
             else -> "$bytes B"
         }
+    }
+}
+
+/**
+ * Evicción best-effort del audio cacheado de tracks ya eliminados de Room
+ * (S4): el borrado en BD ya ocurrió, así que un fallo al evictar nunca debe
+ * tumbar el sync que lo disparó ni convertir su resultado en error. La
+ * [kotlinx.coroutines.CancellationException] sí se propaga: la relanza
+ * [runCatchingWithCancellation], como en el resto del repo.
+ */
+@OptIn(UnstableApi::class)
+internal suspend fun evictCachedAudioBestEffort(
+    cacheManager: CacheManager?,
+    removedTrackIds: Collection<String>
+) {
+    if (cacheManager == null || removedTrackIds.isEmpty()) return
+    runCatchingWithCancellation {
+        cacheManager.evictCachedAudioForTracks(removedTrackIds)
     }
 }

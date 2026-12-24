@@ -44,6 +44,13 @@ interface ArtistDao {
     @Query("SELECT COUNT(*) FROM artists")
     fun observeArtistCount(): Flow<Int>
 
+    /**
+     * Borra los artistas que ya no tienen ningún álbum local (S1). SQL
+     * estático sin parámetros: no hay nada que interpolar.
+     */
+    @Query("DELETE FROM artists WHERE id NOT IN (SELECT DISTINCT artistId FROM albums)")
+    suspend fun deleteArtistsWithoutAlbums()
+
     @Query("DELETE FROM artists")
     suspend fun deleteAll()
 }

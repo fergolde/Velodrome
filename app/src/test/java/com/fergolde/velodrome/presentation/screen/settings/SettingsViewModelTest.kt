@@ -1,5 +1,6 @@
 package com.fergolde.velodrome.presentation.screen.settings
 
+import android.content.Context
 import com.fergolde.velodrome.domain.repository.AccountDataRepository
 import com.fergolde.velodrome.domain.repository.SettingsRepository
 import com.fergolde.velodrome.util.CacheManager
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,6 +45,7 @@ class SettingsViewModelTest {
     private val cacheManager: CacheManager = mockk(relaxed = true)
     private val credentialsManager: CredentialsManager = mockk(relaxed = true)
     private val accountDataRepository: AccountDataRepository = mockk(relaxed = true)
+    private val context: Context = mockk(relaxed = true)
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var viewModel: SettingsViewModel
@@ -56,14 +59,18 @@ class SettingsViewModelTest {
         every { settingsRepository.scrobbleEnabled } returns flowOf(false)
         every { settingsRepository.eqEnabled } returns flowOf(false)
         every { settingsRepository.bassBoostEnabled } returns flowOf(false)
-        viewModel = SettingsViewModel(
-            settingsRepository = settingsRepository,
-            cacheManager = cacheManager,
-            credentialsManager = credentialsManager,
-            accountDataRepository = accountDataRepository,
-            appVersion = "test"
-        )
+        every { settingsRepository.syncIntervalHours } returns flowOf(12)
+        viewModel = createViewModel()
     }
+
+    private fun createViewModel(): SettingsViewModel = SettingsViewModel(
+        settingsRepository = settingsRepository,
+        cacheManager = cacheManager,
+        credentialsManager = credentialsManager,
+        accountDataRepository = accountDataRepository,
+        context = context,
+        appVersion = "test"
+    )
 
     @After
     fun tearDown() {
@@ -112,6 +119,68 @@ class SettingsViewModelTest {
         coVerify(exactly = 0) { cacheManager.clearAllCaches() }
         coVerify(exactly = 0) { cacheManager.clearMusicCache() }
         coVerify(exactly = 0) { cacheManager.clearImageCache() }
+    }
+
+    // --- Sync settings (S9) ---
+
+    @Test
+    fun `ui state exposes the stored sync interval with the 12 hour default`() = runTest(testDispatcher) {
+        subscribe()
+        advanceUntilIdle()
+
+        assertEquals(12, viewModel.uiState.value.syncIntervalHours)
+    }
+
+    @Test
+    fun `ui state exposes a non-default stored sync interval`() = runTest(testDispatcher) {
+        every { settingsRepository.syncIntervalHours } returns flowOf(24)
+        viewModel = createViewModel()
+        subscribe()
+        advanceUntilIdle()
+
+        assertEquals(24, viewModel.uiState.value.syncIntervalHours)
+    }
+
+    @Test
+    fun `setSyncIntervalHours persists the chosen hours through the repository`() = runTest(testDispatcher) {
+        subscribe()
+        advanceUntilIdle()
+
+        viewModel.setSyncIntervalHours(6)
+        advanceUntilIdle()
+
+        coVerify { settingsRepository.setSyncIntervalHours(6) }
+    }
+
+    @Test
+    fun `syncNow enqueues the manual sync and flags it as scheduled`() = runTest(testDispatcher) {
+        // El seam inyectable sustituye a SyncLibraryWorker.enqueueManual:
+        // se verifica que la llamada llega ahí sin tocar WorkManager.
+        val enqueuedWith = mutableListOf<Context>()
+        viewModel.enqueueManualSync = { enqueuedWith.add(it) }
+        subscribe()
+        advanceUntilIdle()
+
+        viewModel.syncNow()
+        advanceUntilIdle()
+
+        assertEquals(listOf(context), enqueuedWith)
+        assertTrue(viewModel.uiState.value.isManualSyncScheduled)
+    }
+
+    @Test
+    fun `manualSyncScheduledHandled clears the scheduled feedback`() = runTest(testDispatcher) {
+        viewModel.enqueueManualSync = {}
+        subscribe()
+        advanceUntilIdle()
+        viewModel.syncNow()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isManualSyncScheduled)
+
+        viewModel.manualSyncScheduledHandled()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isManualSyncScheduled)
     }
 
     @Test
