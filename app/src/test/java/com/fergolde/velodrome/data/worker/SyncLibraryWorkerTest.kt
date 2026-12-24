@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.work.Data
 import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
-import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
 import com.fergolde.velodrome.data.remote.NavidromeApi
 import com.fergolde.velodrome.data.remote.dto.SubsonicResponse
 import com.fergolde.velodrome.data.remote.dto.SubsonicResponseDto
@@ -32,7 +31,6 @@ class SyncLibraryWorkerTest {
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
     private val artistRepository: ArtistRepository = mockk(relaxed = true)
     private val albumRepository: AlbumRepository = mockk(relaxed = true)
-    private val localMusicDataSource: LocalMusicDataSource = mockk(relaxed = true)
     private val api: NavidromeApi = mockk()
     private val serverMigrationRepository: ServerMigrationRepository = mockk(relaxed = true)
 
@@ -47,7 +45,6 @@ class SyncLibraryWorkerTest {
         settingsRepository = settingsRepository,
         artistRepository = artistRepository,
         albumRepository = albumRepository,
-        localMusicDataSource = localMusicDataSource,
         api = api,
         serverMigrationRepository = serverMigrationRepository
     )
@@ -105,6 +102,138 @@ class SyncLibraryWorkerTest {
         createWorker().doWork()
 
         coVerify { serverMigrationRepository.checkAndMigrate(null) }
+    }
+
+    // --- S3: el sync incremental reconcilia cuando el servidor cambia ---
+
+    private fun stubIncrementalScenario(persistedOffset: Int = 500) {
+        val past = System.currentTimeMillis() - 60_000
+        every { settingsRepository.lastSyncTimestamp } returns flowOf(past)
+        every { settingsRepository.lastSyncOffset } returns flowOf(persistedOffset)
+        // lastServerCheckAt = 0: la ventana de throttle (3 h) ya venció y toca sondear.
+        every { settingsRepository.lastServerCheckAt } returns flowOf(0L)
+        coEvery { api.ping() } returns SubsonicResponse(
+            SubsonicResponseDto(status = "ok", serverVersion = "0.64.0")
+        )
+        coEvery { serverMigrationRepository.checkAndMigrate("0.64.0") } returns false
+    }
+
+    @Test
+    fun `server changed runs full reconcile from offset 0 not latest albums`() = runTest {
+        stubIncrementalScenario()
+        coEvery { albumRepository.hasServerChangedSince(any()) } returns true
+        coEvery { artistRepository.syncArtistsFromServer() } returns Result.success(3)
+        coEvery {
+            albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any())
+        } coAnswers {
+            secondArg<suspend (Int) -> Unit>()(500)
+            Result.success(501)
+        }
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify { artistRepository.syncArtistsFromServer() }
+        coVerify { albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any()) }
+        coVerify(exactly = 0) { albumRepository.getLatestAlbums(any()) }
+        // Un barrido completo y exitoso deja el offset persistido a 0 (S3/T1).
+        coVerify { settingsRepository.setLastSyncOffset(500) }
+        coVerify { settingsRepository.setLastSyncOffset(0) }
+        coVerify { settingsRepository.setLastSyncTimestamp(any()) }
+        coVerify { settingsRepository.setLastServerCheckAt(any()) }
+    }
+
+    @Test
+    fun `server unchanged skips the full sweep`() = runTest {
+        stubIncrementalScenario()
+        coEvery { albumRepository.hasServerChangedSince(any()) } returns false
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 0) { artistRepository.syncArtistsFromServer() }
+        coVerify(exactly = 0) { albumRepository.syncAlbumsFromServer(any(), any()) }
+        coVerify(exactly = 0) { albumRepository.getLatestAlbums(any()) }
+        coVerify { settingsRepository.setLastServerCheckAt(any()) }
+    }
+
+    @Test
+    fun `failed reconcile does not reset offset or stamps`() = runTest {
+        stubIncrementalScenario()
+        coEvery { albumRepository.hasServerChangedSince(any()) } returns true
+        coEvery { artistRepository.syncArtistsFromServer() } returns Result.success(3)
+        coEvery {
+            albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any())
+        } coAnswers {
+            secondArg<suspend (Int) -> Unit>()(500)
+            Result.failure(IOException("io"))
+        }
+
+        val result = createWorker().doWork()
+
+        // IOException se reintenta (política existente) y el estado persistido no
+        // finge éxito: sin reset a 0 ni sellos nuevos, la próxima apertura re-sondea
+        // y vuelve a reconciliar desde 0.
+        assertEquals(ListenableWorker.Result.retry(), result)
+        coVerify { settingsRepository.setLastSyncOffset(500) }
+        coVerify(exactly = 0) { settingsRepository.setLastSyncOffset(0) }
+        coVerify(exactly = 0) { settingsRepository.setLastSyncTimestamp(any()) }
+        coVerify(exactly = 0) { settingsRepository.setLastServerCheckAt(any()) }
+    }
+
+    @Test
+    fun `failed change probe still attempts a full reconcile`() = runTest {
+        stubIncrementalScenario()
+        coEvery { albumRepository.hasServerChangedSince(any()) } throws IOException("sin red")
+        coEvery { artistRepository.syncArtistsFromServer() } returns Result.success(3)
+        coEvery {
+            albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any())
+        } returns Result.success(3)
+
+        val result = createWorker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify { artistRepository.syncArtistsFromServer() }
+        coVerify { albumRepository.syncAlbumsFromServer(startOffset = 0, onPageProcessed = any()) }
+        coVerify(exactly = 0) { albumRepository.getLatestAlbums(any()) }
+    }
+
+    // --- Decisión de ruta, fijada sobre la función pura ---
+
+    @Test
+    fun `pure sync route decision table`() {
+        val interval = 100L
+        // Sin sync previo: barrido completo reanudando en el offset persistido.
+        assertEquals(
+            SyncDecision(SyncRoute.FULL_SYNC, startOffset = 700),
+            decideSyncRoute(0L, 700, 0L, now = 1_000L, hasServerChanged = null, syncCheckIntervalMs = interval)
+        )
+        // Dentro de la ventana de throttle: ni siquiera se sondea.
+        assertEquals(
+            SyncRoute.SKIP,
+            decideSyncRoute(10L, 700, 950L, now = 1_000L, hasServerChanged = null, syncCheckIntervalMs = interval).route
+        )
+        // Fuera de la ventana y sin resultado del sondeo: toca sondear.
+        assertEquals(
+            SyncRoute.PROBE_NEEDED,
+            decideSyncRoute(10L, 700, 0L, now = 1_000L, hasServerChanged = null, syncCheckIntervalMs = interval).route
+        )
+        // Exactamente en el borde de la ventana ya no hay throttle.
+        assertEquals(
+            SyncRoute.PROBE_NEEDED,
+            decideSyncRoute(10L, 700, 900L, now = 1_000L, hasServerChanged = null, syncCheckIntervalMs = interval).route
+        )
+        // Sin cambios en el servidor: nada que hacer.
+        assertEquals(
+            SyncRoute.SKIP,
+            decideSyncRoute(10L, 700, 0L, now = 1_000L, hasServerChanged = false, syncCheckIntervalMs = interval).route
+        )
+        // Con cambios: reconciliación completa desde 0, ignorando el offset
+        // persistido, para que la poda de T1 (startOffset == 0) pueda correr.
+        assertEquals(
+            SyncDecision(SyncRoute.RECONCILE_FULL, startOffset = 0),
+            decideSyncRoute(10L, 700, 0L, now = 1_000L, hasServerChanged = true, syncCheckIntervalMs = interval)
+        )
     }
 
     // --- Política de reintento, fijada sobre la función pura ---
