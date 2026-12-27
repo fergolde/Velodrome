@@ -60,6 +60,42 @@ internal fun adjustedCurrentIndex(current: Int, from: Int, to: Int): Int = when 
 }
 
 /**
+ * Resuelve el tema sonando por el índice del controller, no por un mapa
+ * id→primer índice: con una canción duplicada en la cola (`[A, B, A]`), el
+ * índice 2 debe marcar la fila 2. Devuelve el índice solo si está dentro de
+ * [playlist] y el id coincide con el tema de esa posición; en otro caso, null.
+ */
+internal fun resolveCurrentTrackIndex(playlist: List<Track>, mediaItemIndex: Int, mediaItemId: String): Int? {
+    if (mediaItemIndex !in playlist.indices) return null
+    return mediaItemIndex.takeIf { playlist[it].id == mediaItemId }
+}
+
+/**
+ * Salta a la posición [index] de la cola ya cargada en el [controller] sin
+ * reconstruir ningún `MediaItem`. Con la cola vacía o el reproductor en
+ * `STATE_IDLE`, `seekTo` + `play` no arranca: hace falta `prepare()`.
+ *
+ * @return `true` si el índice estaba en rango y se hizo el salto.
+ */
+internal fun seekToQueueIndex(controller: MediaController, index: Int): Boolean {
+    if (index !in 0 until controller.mediaItemCount) return false
+    controller.seekTo(index, 0L)
+    if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
+    controller.play()
+    return true
+}
+
+/**
+ * Vacía la cola del [controller]: `stop()` + `clearMediaItems()`.
+ * Detener sin limpiar dejaría un tema fantasma en la timeline que la
+ * siguiente inserción heredaría. Nulo es un no-op.
+ */
+internal fun clearControllerQueue(controller: MediaController?) {
+    controller?.stop()
+    controller?.clearMediaItems()
+}
+
+/**
  * Etiqueta de log propia: un fallo de disco en la cola no se confunde con los
  * errores de conexión del MediaController.
  */
@@ -115,9 +151,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
 
     private val _playlist = MutableStateFlow<List<Track>>(emptyList())
     val playlist: StateFlow<List<Track>> = _playlist.asStateFlow()
-
-    /** First index for each track id, kept in sync with [playlist] to avoid O(n) scans. */
-    private var indexById: Map<String, Int> = emptyMap()
 
     private val _currentIndex = MutableStateFlow(0)
     val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
@@ -302,19 +335,15 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
 
     private fun updatePlaylist(tracks: List<Track>) {
         _playlist.value = tracks
-        indexById = buildMap {
-            tracks.forEachIndexed { index, track ->
-                if (track.id !in this) put(track.id, index)
-            }
-        }
     }
 
     private fun updateCurrentTrackFromMediaItem(mediaItem: MediaItem) {
-        val playlist = _playlist.value
-        val index = indexById[mediaItem.mediaId] ?: return
+        val controller = mediaController ?: return
+        val index = resolveCurrentTrackIndex(_playlist.value, controller.currentMediaItemIndex, mediaItem.mediaId) ?: return
+        val track = _playlist.value[index]
         _currentIndex.value = index
-        _currentTrack.value = playlist[index]
-        _currentTrackId.value = playlist[index].id
+        _currentTrack.value = track
+        _currentTrackId.value = track.id
     }
 
     // ─── Queue persistence (local, event-driven, debounced) ─────────────────
@@ -629,6 +658,19 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         persistQueue()
     }
 
+    /**
+     * Salta al tema [index] de la cola ya cargada, sin reconstruir la cola:
+     * solo `seekTo` (y `prepare()` si el reproductor está en `STATE_IDLE`).
+     * El listener de transición sigue siendo la única fuente de verdad para
+     * el tema sonando; aquí no se toca `_currentTrack`/`_currentIndex`.
+     */
+    fun seekToIndex(index: Int) {
+        consumePendingRestore()
+        withController { controller ->
+            if (seekToQueueIndex(controller, index)) persistQueue()
+        }
+    }
+
     fun next(): Boolean {
         consumePendingRestore()
         val controller = mediaController ?: return false
@@ -666,9 +708,11 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         currentList.removeAt(index)
         updatePlaylist(currentList)
 
-        // If playlist is empty, stop playback and forget the persisted queue
+        // If playlist is empty, stop playback and forget the persisted queue.
+        // Hay que limpiar también la cola del controller: con solo stop()
+        // quedaría un tema fantasma detrás de la siguiente inserción.
         if (currentList.isEmpty()) {
-            mediaController?.stop()
+            clearControllerQueue(mediaController)
             _currentIndex.value = 0
             _currentTrack.value = null
             _currentTrackId.value = null

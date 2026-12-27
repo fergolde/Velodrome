@@ -93,12 +93,10 @@ class PlayerManager @Inject constructor(
      * Con la cola vacía el tema queda como único elemento y arranca.
      */
     fun playNow(track: Track) {
-        val currentList = audioPlayerManager.playlist.value.toMutableList()
         val currentIndex = audioPlayerManager.currentIndex.value
-        val insertIndex = (currentIndex + 1).coerceAtMost(currentList.size)
-        currentList.add(insertIndex, track)
-        audioPlayerManager.setPlaylist(currentList)
-        audioPlayerManager.playTrack(track, currentList, insertIndex)
+        val insertIndex = (currentIndex + 1).coerceAtMost(audioPlayerManager.playlist.value.size)
+        audioPlayerManager.insertIntoPlaylist(insertIndex, listOf(track))
+        audioPlayerManager.seekToIndex(insertIndex)
     }
 
     /** Coloca [track] justo después del tema sonando, sin cambiar lo que suena. */
@@ -172,7 +170,7 @@ class PlayerManager @Inject constructor(
     fun setCurrentIndex(index: Int) {
         val p = audioPlayerManager.playlist.value
         if (index in p.indices) {
-            audioPlayerManager.playTrack(p[index], p, index)
+            audioPlayerManager.seekToIndex(index)
         }
     }
 
