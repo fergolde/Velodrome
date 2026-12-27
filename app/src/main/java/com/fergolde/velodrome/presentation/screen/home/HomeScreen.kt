@@ -214,7 +214,7 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp),
                             onShuffle = { viewModel.playShuffle() }
                         )
-                        Spacer(Modifier.height(36.dp))
+                        Spacer(Modifier.height(18.dp))
                     }
 
                     // ── Recién Añadidos ────────────────────────────────────────────────
