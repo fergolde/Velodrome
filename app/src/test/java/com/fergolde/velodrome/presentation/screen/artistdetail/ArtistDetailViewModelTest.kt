@@ -127,6 +127,40 @@ class ArtistDetailViewModelTest {
     }
 
     /**
+     * Añadir todo el artista a la cola debe hacerse en una sola llamada con
+     * la lista completa: una llamada por canción copia la playlist,
+     * reconstruye `indexById` y envía un comando al MediaController por tema.
+     */
+    @Test(timeout = 5_000)
+    fun `addToQueue añade toda la lista en una sola llamada`() = runTest {
+        val tracks = listOf(
+            Track(
+                id = "t1", albumId = "al1", title = "One", durationSec = 60,
+                sizeBytes = 0L, trackNumber = 1
+            ),
+            Track(
+                id = "t2", albumId = "al1", title = "Two", durationSec = 60,
+                sizeBytes = 0L, trackNumber = 2
+            )
+        )
+        coEvery { syncTracksForAlbumUseCase(any()) } returns Result.success(Unit)
+        coEvery { getTracksForAlbumIdsUseCase(any()) } returns tracks
+
+        var queuedTracks: List<Track>? = null
+        every { playerManager.addToQueue(any<List<Track>>()) } answers {
+            queuedTracks = firstArg<List<Track>>()
+        }
+
+        val viewModel = createViewModel()
+        viewModel.addToQueue()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.addToQueue(any<List<Track>>()) }
+        verify(exactly = 0) { playerManager.addToQueue(any<Track>()) }
+        assertEquals(tracks.size, queuedTracks?.size)
+    }
+
+    /**
      * El detalle de artista solo cargaba desde `init`: un fallo dejaba el error
      * en pantalla sin forma de reintentar.
      */

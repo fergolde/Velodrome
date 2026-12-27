@@ -316,9 +316,7 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     fun addToQueue() = prepareTracks { tracks ->
-        tracks.shuffled().forEach { track ->
-            playerManager.addToQueue(track)
-        }
+        playerManager.addToQueue(tracks.shuffled())
     }
 
     private fun prepareTracks(block: suspend (List<Track>) -> Unit) {
