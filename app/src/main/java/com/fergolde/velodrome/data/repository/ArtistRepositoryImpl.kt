@@ -1,7 +1,6 @@
 package com.fergolde.velodrome.data.repository
 
 import androidx.paging.PagingSource
-import androidx.paging.PagingState
 import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
 import com.fergolde.velodrome.data.local.mapper.toDomain
 import com.fergolde.velodrome.data.local.mapper.toEntity
@@ -35,12 +34,11 @@ class ArtistRepositoryImpl @Inject constructor(
         return localMusicDataSource.getRandomArtists(size.coerceAtLeast(1)).map { it.toDomain() }
     }
 
+    // room-paging: la fuente de Room se invalida sola ante cualquier
+    // escritura en la tabla (también un UPDATE), sin conteos ni debounce.
     override fun getArtistsPaged(): PagingSource<Int, Artist> {
-        return ArtistPagingSource(localMusicDataSource)
+        return MappedPagingSource(localMusicDataSource.getArtistsPage()) { it.toDomain() }
     }
-
-    override fun observeArtistsChanged(): Flow<Unit> =
-        localMusicDataSource.observeArtistCount().map { }
 
     private suspend fun getArtists(): Result<List<Artist>> {
         return runCatchingWithCancellation {
@@ -129,32 +127,3 @@ class ArtistRepositoryImpl @Inject constructor(
 
 }
 
-class ArtistPagingSource(
-    private val localDataSource: LocalMusicDataSource
-) : PagingSource<Int, Artist>() {
-
-    override fun getRefreshKey(state: PagingState<Int, Artist>): Int? {
-        return state.anchorPosition?.let { anchorPosition ->
-            val closest = state.closestPageToPosition(anchorPosition)
-            closest?.prevKey?.let { it + closest.data.size }
-                ?: closest?.nextKey?.let { (it - closest.data.size).coerceAtLeast(0) }
-        }
-    }
-
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Artist> {
-        return try {
-            val pageSize = params.loadSize
-            val offset = params.key ?: 0
-
-            val artists = localDataSource.getArtistsPage(offset = offset, limit = pageSize)
-
-            LoadResult.Page(
-                data = artists.map { it.toDomain() },
-                prevKey = if (offset == 0) null else (offset - pageSize).coerceAtLeast(0),
-                nextKey = if (artists.isEmpty() || artists.size < pageSize) null else offset + artists.size
-            )
-        } catch (e: Exception) {
-            LoadResult.Error(e)
-        }
-    }
-}

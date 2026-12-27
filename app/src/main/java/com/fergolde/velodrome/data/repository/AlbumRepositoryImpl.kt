@@ -17,9 +17,7 @@ import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import com.fergolde.velodrome.domain.repository.AlbumRepository
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.evictCachedAudioBestEffort
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,12 +30,12 @@ class AlbumRepositoryImpl @Inject constructor(
     private val cacheManager: CacheManager? = null
 ) : AlbumRepository {
 
+    // room-paging: la fuente de Room se invalida sola ante cualquier
+    // escritura en la tabla (también un UPDATE), sin conteos ni debounce.
+    // Cada lote de la sincronización puede recargar la lista en pantalla.
     override fun getAlbumsPaged(order: AlbumSortOrder): PagingSource<Int, Album> {
-        return AlbumPagingSource(localMusicDataSource, order)
+        return MappedPagingSource(localMusicDataSource.getAlbumsPage(order)) { it.toDomain() }
     }
-
-    override fun observeAlbumsChanged(): Flow<Unit> =
-        localMusicDataSource.observeAlbumCount().map { }
 
     override suspend fun getAlbum(albumId: String): Result<Album> {
         return runCatchingWithCancellation {
@@ -268,17 +266,27 @@ internal fun computeOrphanAlbumIds(
 ): List<String> = localAlbumIds.filter { it !in seenAlbumIds }
 
 /**
- * PagingSource that maps AlbumEntity to Album domain model.
- *
- * [order] se captura al construir la instancia: cada Pager lleva el suyo y
- * no se comparte estado entre instancias.
+ * Envuelve la fuente de Room reenviando cada carga y mapeando sus filas a
+ * dominio. Paging 3.5.3 no trae `PagingSource.map`, así que el mapeo vive
+ * aquí: la invalidación de la fuente de Room (ante cualquier escritura en
+ * la tabla) se reenvía a esta instancia, y las claves son offsets enteros
+ * en ambos lados. La lógica de refresco solo depende de la posición de
+ * anclaje, el tamaño de las páginas ya cargadas y sus claves.
  */
-class AlbumPagingSource(
-    private val localDataSource: LocalMusicDataSource,
-    private val order: AlbumSortOrder = AlbumSortOrder.TITLE_ASC
-) : PagingSource<Int, Album>() {
+internal class MappedPagingSource<From : Any, To : Any>(
+    private val source: PagingSource<Int, From>,
+    private val mapper: (From) -> To
+) : PagingSource<Int, To>() {
 
-    override fun getRefreshKey(state: PagingState<Int, Album>): Int? {
+    init {
+        source.registerInvalidatedCallback { invalidate() }
+    }
+
+    override val jumpingSupported: Boolean get() = source.jumpingSupported
+
+    override val keyReuseSupported: Boolean get() = source.keyReuseSupported
+
+    override fun getRefreshKey(state: PagingState<Int, To>): Int? {
         return state.anchorPosition?.let { anchorPosition ->
             val closest = state.closestPageToPosition(anchorPosition)
             closest?.prevKey?.let { it + closest.data.size }
@@ -286,20 +294,18 @@ class AlbumPagingSource(
         }
     }
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Album> {
-        return try {
-            val pageSize = params.loadSize
-            val offset = params.key ?: 0
-
-            val albums = localDataSource.getAlbumsPage(offset = offset, limit = pageSize, order = order)
-
-            LoadResult.Page(
-                data = albums.map { it.toDomain() },
-                prevKey = if (offset == 0) null else (offset - pageSize).coerceAtLeast(0),
-                nextKey = if (albums.isEmpty() || albums.size < pageSize) null else offset + albums.size
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, To> {
+        return when (val result = source.load(params)) {
+            is LoadResult.Page -> LoadResult.Page(
+                data = result.data.map(mapper),
+                prevKey = result.prevKey,
+                nextKey = result.nextKey,
+                itemsBefore = result.itemsBefore,
+                itemsAfter = result.itemsAfter
             )
-        } catch (e: Exception) {
-            LoadResult.Error(e)
+            is LoadResult.Error -> LoadResult.Error(result.throwable)
+            is LoadResult.Invalid -> LoadResult.Invalid()
         }
     }
 }
+

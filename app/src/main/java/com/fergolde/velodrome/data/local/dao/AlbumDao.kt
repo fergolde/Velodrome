@@ -1,5 +1,6 @@
 package com.fergolde.velodrome.data.local.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Upsert
 import androidx.room.Query
@@ -12,35 +13,31 @@ interface AlbumDao {
     fun getAllAlbums(): Flow<List<AlbumEntity>>
 
     /**
-     * Páginas ordenadas de la biblioteca (S1, S4). Una consulta explícita por
-     * orden: nada de interpolar la columna de ordenación en el SQL, solo
-     * parámetros bound. Los empates se desempatan por título sin distinguir
-     * mayúsculas y luego por id, y en el orden por año los álbumes sin año
-     * van últimos en ambos sentidos (`year IS NULL` primero).
+     * Páginas ordenadas de la biblioteca (S1, S4) servidas por room-paging:
+     * Room añade el LIMIT/OFFSET por página y la fuente se invalida sola ante
+     * cualquier escritura en la tabla, también un UPDATE. Una consulta
+     * explícita por orden, sin interpolar la columna de ordenación en el SQL.
+     * Los empates se desempatan por título sin distinguir mayúsculas y luego
+     * por id, y en el orden por año los álbumes sin año van últimos en ambos
+     * sentidos (`year IS NULL` primero).
      */
-    @Query(
-        "SELECT * FROM albums ORDER BY title COLLATE NOCASE ASC, id ASC " +
-            "LIMIT :limit OFFSET :offset"
-    )
-    suspend fun getAlbumsPageByTitleAsc(offset: Int, limit: Int): List<AlbumEntity>
+    @Query("SELECT * FROM albums ORDER BY title COLLATE NOCASE ASC, id ASC")
+    fun getAlbumsPageByTitleAsc(): PagingSource<Int, AlbumEntity>
 
-    @Query(
-        "SELECT * FROM albums ORDER BY title COLLATE NOCASE DESC, id ASC " +
-            "LIMIT :limit OFFSET :offset"
-    )
-    suspend fun getAlbumsPageByTitleDesc(offset: Int, limit: Int): List<AlbumEntity>
+    @Query("SELECT * FROM albums ORDER BY title COLLATE NOCASE DESC, id ASC")
+    fun getAlbumsPageByTitleDesc(): PagingSource<Int, AlbumEntity>
 
     @Query(
         "SELECT * FROM albums ORDER BY year IS NULL ASC, year ASC, " +
-            "title COLLATE NOCASE ASC, id ASC LIMIT :limit OFFSET :offset"
+            "title COLLATE NOCASE ASC, id ASC"
     )
-    suspend fun getAlbumsPageByYearAsc(offset: Int, limit: Int): List<AlbumEntity>
+    fun getAlbumsPageByYearAsc(): PagingSource<Int, AlbumEntity>
 
     @Query(
         "SELECT * FROM albums ORDER BY year IS NULL ASC, year DESC, " +
-            "title COLLATE NOCASE ASC, id ASC LIMIT :limit OFFSET :offset"
+            "title COLLATE NOCASE ASC, id ASC"
     )
-    suspend fun getAlbumsPageByYearDesc(offset: Int, limit: Int): List<AlbumEntity>
+    fun getAlbumsPageByYearDesc(): PagingSource<Int, AlbumEntity>
 
     @Query("SELECT * FROM albums WHERE title LIKE '%' || :query || '%' OR artistName LIKE '%' || :query || '%' ORDER BY title ASC")
     suspend fun searchAlbums(query: String): List<AlbumEntity>
@@ -67,10 +64,6 @@ interface AlbumDao {
 
     @Query("SELECT COUNT(*) FROM albums")
     suspend fun getAlbumCount(): Int
-
-    /** Emits whenever the albums table changes, used to invalidate paging. */
-    @Query("SELECT COUNT(*) FROM albums")
-    fun observeAlbumCount(): Flow<Int>
 
     @Query("SELECT MIN(year) FROM albums WHERE year IS NOT NULL AND year > 1950")
     suspend fun getMinYear(): Int?

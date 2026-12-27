@@ -1,5 +1,6 @@
 package com.fergolde.velodrome.data.local.dao
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Upsert
 import androidx.room.Query
@@ -11,8 +12,10 @@ interface ArtistDao {
     @Query("SELECT * FROM artists ORDER BY name ASC")
     fun getAllArtists(): Flow<List<ArtistEntity>>
 
-    @Query("SELECT * FROM artists ORDER BY name ASC LIMIT :limit OFFSET :offset")
-    suspend fun getArtistsPage(offset: Int, limit: Int): List<ArtistEntity>
+    // room-paging añade el LIMIT/OFFSET por página e invalida la fuente ante
+    // cualquier escritura en la tabla, también un UPDATE.
+    @Query("SELECT * FROM artists ORDER BY name ASC")
+    fun getArtistsPage(): PagingSource<Int, ArtistEntity>
 
     @Query("SELECT * FROM artists WHERE name LIKE '%' || :query || '%' ORDER BY name ASC")
     suspend fun searchArtists(query: String): List<ArtistEntity>
@@ -39,10 +42,6 @@ interface ArtistDao {
 
     @Query("SELECT COUNT(*) FROM artists")
     suspend fun getArtistCount(): Int
-
-    /** Emits whenever the artists table changes, used to invalidate paging. */
-    @Query("SELECT COUNT(*) FROM artists")
-    fun observeArtistCount(): Flow<Int>
 
     /**
      * Borra los artistas que ya no tienen ningún álbum local (S1). SQL
