@@ -42,9 +42,9 @@ class ArtistRepositoryImpl @Inject constructor(
     override fun observeArtistsChanged(): Flow<Unit> =
         localMusicDataSource.observeArtistCount().map { }
 
-    private suspend fun getArtists(offset: Int, size: Int): Result<List<Artist>> {
+    private suspend fun getArtists(): Result<List<Artist>> {
         return runCatchingWithCancellation {
-            val response = api.getArtists(size, offset)
+            val response = api.getArtists()
             response.requireOk()
 
             val indexes = response.response.artists?.indexes
@@ -110,44 +110,15 @@ class ArtistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun syncArtistsFromServer(): Result<Int> {
-        return syncArtistsFromServer(startOffset = 0) { }
-    }
-
-    override suspend fun syncArtistsFromServer(
-        startOffset: Int,
-        onPageProcessed: suspend (newOffset: Int) -> Unit
-    ): Result<Int> {
         return runCatchingWithCancellation {
-            var offset = startOffset
-            val pageSize = 500
-            var totalSynced = 0
-
-            while (true) {
-                val result = getArtists(offset = offset, size = pageSize)
-                val artists = result.getOrNull()
-                    ?: throw result.exceptionOrNull() ?: Exception("Failed to fetch artists")
-
-                if (artists.isEmpty() || artists.size < pageSize) {
-                    // Guardar los últimos resultados si hay alguno
-                    if (artists.isNotEmpty()) {
-                        val entities = artists.map { it.toEntity() }
-                        localMusicDataSource.insertArtists(entities)
-                        totalSynced += artists.size
-                        onPageProcessed(offset + artists.size)
-                    }
-                    break
-                }
-
-                val entities = artists.map { it.toEntity() }
-                localMusicDataSource.insertArtists(entities)
-                totalSynced += artists.size
-
-                // Notify offset for resume capability
-                onPageProcessed(offset + artists.size)
-
-                offset += pageSize
+            // getArtists.view no admite paginación (la API de Subsonic solo
+            // admite musicFolderId opcional): una única petición devuelve
+            // todos los artistas y se insertan una sola vez.
+            val artists = getArtists().getOrElse { throw it }
+            if (artists.isNotEmpty()) {
+                localMusicDataSource.insertArtists(artists.map { it.toEntity() })
             }
-            totalSynced
+            artists.size
         }
     }
 
