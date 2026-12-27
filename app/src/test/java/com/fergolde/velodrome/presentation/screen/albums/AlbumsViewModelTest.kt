@@ -12,7 +12,6 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -47,7 +46,6 @@ class AlbumsViewModelTest {
         Dispatchers.setMain(testDispatcher)
         every { albumRepository.getAlbumsPaged(any()) } returns
             mockk<PagingSource<Int, Album>>(relaxed = true)
-        every { albumRepository.observeAlbumsChanged() } returns emptyFlow()
         coEvery { albumRepository.searchLocal(any()) } returns emptyList()
     }
 

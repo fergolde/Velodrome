@@ -35,7 +35,7 @@ class ArtistRepositoryImplTest {
         val index = ArtistIndexDto(name = "A", artists = listOf(artistDto))
         val artistsDto = ArtistsDto(indexes = listOf(index), artistList = null)
         val dto = SubsonicResponseDto(status = "ok", artists = artistsDto)
-        coEvery { api.getArtists(500, 0) } returns SubsonicResponse(dto)
+        coEvery { api.getArtists() } returns SubsonicResponse(dto)
         coEvery { localDataSource.insertArtists(any()) } just runs
 
         val result = repository.syncArtistsFromServer()
@@ -55,7 +55,7 @@ class ArtistRepositoryImplTest {
         val index = ArtistIndexDto(name = "A", artists = listOf(artistDto))
         val artistsDto = ArtistsDto(indexes = listOf(index), artistList = null)
         val dto = SubsonicResponseDto(status = "ok", artists = artistsDto)
-        coEvery { api.getArtists(500, 0) } returns SubsonicResponse(dto)
+        coEvery { api.getArtists() } returns SubsonicResponse(dto)
         coEvery { localDataSource.insertArtists(any()) } just runs
 
         repository.syncArtistsFromServer()
@@ -71,12 +71,31 @@ class ArtistRepositoryImplTest {
         val artistDto = ArtistDto(id = "1", name = "Artist", albumCount = 3, coverArt = "art-1")
         val artistsDto = ArtistsDto(indexes = null, artistList = listOf(artistDto))
         val dto = SubsonicResponseDto(status = "ok", artists = artistsDto)
-        coEvery { api.getArtists(500, 0) } returns SubsonicResponse(dto)
+        coEvery { api.getArtists() } returns SubsonicResponse(dto)
         coEvery { localDataSource.insertArtists(any()) } just runs
 
         val result = repository.syncArtistsFromServer()
         assertTrue(result.isSuccess)
         assertEquals(1, result.getOrNull())
+    }
+
+    @Test
+    fun syncArtists_with500Artists_makesSingleRequest() = runTest {
+        // Regresión: getArtists no tiene paginación; con 500 artistas el bucle
+        // antiguo nunca terminaba porque el servidor ignora size/offset.
+        val artistDtos = (1..500).map { ArtistDto(id = "a$it", name = "Artist $it", albumCount = 1, coverArt = null) }
+        val artistsDto = ArtistsDto(indexes = listOf(ArtistIndexDto(name = "A", artists = artistDtos)), artistList = null)
+        val dto = SubsonicResponseDto(status = "ok", artists = artistsDto)
+        coEvery { api.getArtists() } returns SubsonicResponse(dto)
+        coEvery { localDataSource.insertArtists(any()) } just runs
+
+        val result = repository.syncArtistsFromServer()
+        assertTrue(result.isSuccess)
+        assertEquals(500, result.getOrNull())
+        coVerify(exactly = 1) { api.getArtists() }
+        coVerify(exactly = 1) {
+            localDataSource.insertArtists(withArg { entities -> assertEquals(500, entities.size) })
+        }
     }
 
     @Test
@@ -95,6 +114,19 @@ class ArtistRepositoryImplTest {
             )
         )
         assertEquals(expected, result.getOrNull())
+    }
+
+    @Test
+    fun getArtist_mapeaSongCountDesdeElDto() = runTest {
+        val albumDto = AlbumDto(id = "a1", name = "Album", artist = "Artist", artistId = "1", year = 2020, songCount = 12)
+        val detailDto = ArtistDetailDto(id = "1", name = "Artist", albumCount = 1, coverArt = null, albums = listOf(albumDto))
+        val dto = SubsonicResponseDto(status = "ok", artist = detailDto)
+        coEvery { api.getArtist("1") } returns SubsonicResponse(dto)
+
+        val result = repository.getArtist("1")
+
+        assertTrue(result.isSuccess)
+        assertEquals(12, result.getOrNull()?.albums?.single()?.songCount)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.fergolde.velodrome.data.repository
 
 import androidx.paging.PagingSource
-import androidx.paging.PagingState
 import com.fergolde.velodrome.data.local.datasource.LocalMusicDataSource
 import com.fergolde.velodrome.data.local.mapper.toDomain
 import com.fergolde.velodrome.data.local.mapper.toEntity
@@ -35,16 +34,15 @@ class ArtistRepositoryImpl @Inject constructor(
         return localMusicDataSource.getRandomArtists(size.coerceAtLeast(1)).map { it.toDomain() }
     }
 
+    // room-paging: la fuente de Room se invalida sola ante cualquier
+    // escritura en la tabla (también un UPDATE), sin conteos ni debounce.
     override fun getArtistsPaged(): PagingSource<Int, Artist> {
-        return ArtistPagingSource(localMusicDataSource)
+        return MappedPagingSource(localMusicDataSource.getArtistsPage()) { it.toDomain() }
     }
 
-    override fun observeArtistsChanged(): Flow<Unit> =
-        localMusicDataSource.observeArtistCount().map { }
-
-    private suspend fun getArtists(offset: Int, size: Int): Result<List<Artist>> {
+    private suspend fun getArtists(): Result<List<Artist>> {
         return runCatchingWithCancellation {
-            val response = api.getArtists(size, offset)
+            val response = api.getArtists()
             response.requireOk()
 
             val indexes = response.response.artists?.indexes
@@ -96,7 +94,8 @@ class ArtistRepositoryImpl @Inject constructor(
             title = dto.title ?: dto.name ?: "",
             year = dto.year,
             genre = dto.genre,
-            coverUrl = dto.coverArt
+            coverUrl = dto.coverArt,
+            songCount = dto.songCount
         )
     }
 
@@ -110,44 +109,15 @@ class ArtistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun syncArtistsFromServer(): Result<Int> {
-        return syncArtistsFromServer(startOffset = 0) { }
-    }
-
-    override suspend fun syncArtistsFromServer(
-        startOffset: Int,
-        onPageProcessed: suspend (newOffset: Int) -> Unit
-    ): Result<Int> {
         return runCatchingWithCancellation {
-            var offset = startOffset
-            val pageSize = 500
-            var totalSynced = 0
-
-            while (true) {
-                val result = getArtists(offset = offset, size = pageSize)
-                val artists = result.getOrNull()
-                    ?: throw result.exceptionOrNull() ?: Exception("Failed to fetch artists")
-
-                if (artists.isEmpty() || artists.size < pageSize) {
-                    // Guardar los últimos resultados si hay alguno
-                    if (artists.isNotEmpty()) {
-                        val entities = artists.map { it.toEntity() }
-                        localMusicDataSource.insertArtists(entities)
-                        totalSynced += artists.size
-                        onPageProcessed(offset + artists.size)
-                    }
-                    break
-                }
-
-                val entities = artists.map { it.toEntity() }
-                localMusicDataSource.insertArtists(entities)
-                totalSynced += artists.size
-
-                // Notify offset for resume capability
-                onPageProcessed(offset + artists.size)
-
-                offset += pageSize
+            // getArtists.view no admite paginación (la API de Subsonic solo
+            // admite musicFolderId opcional): una única petición devuelve
+            // todos los artistas y se insertan una sola vez.
+            val artists = getArtists().getOrElse { throw it }
+            if (artists.isNotEmpty()) {
+                localMusicDataSource.insertArtists(artists.map { it.toEntity() })
             }
-            totalSynced
+            artists.size
         }
     }
 
@@ -157,32 +127,3 @@ class ArtistRepositoryImpl @Inject constructor(
 
 }
 
-class ArtistPagingSource(
-    private val localDataSource: LocalMusicDataSource
-) : PagingSource<Int, Artist>() {
-
-    override fun getRefreshKey(state: PagingState<Int, Artist>): Int? {
-        return state.anchorPosition?.let { anchorPosition ->
-            val closest = state.closestPageToPosition(anchorPosition)
-            closest?.prevKey?.let { it + closest.data.size }
-                ?: closest?.nextKey?.let { (it - closest.data.size).coerceAtLeast(0) }
-        }
-    }
-
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Artist> {
-        return try {
-            val pageSize = params.loadSize
-            val offset = params.key ?: 0
-
-            val artists = localDataSource.getArtistsPage(offset = offset, limit = pageSize)
-
-            LoadResult.Page(
-                data = artists.map { it.toDomain() },
-                prevKey = if (offset == 0) null else (offset - pageSize).coerceAtLeast(0),
-                nextKey = if (artists.isEmpty() || artists.size < pageSize) null else offset + artists.size
-            )
-        } catch (e: Exception) {
-            LoadResult.Error(e)
-        }
-    }
-}

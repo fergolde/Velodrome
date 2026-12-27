@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -78,7 +79,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1121,37 +1124,38 @@ fun EqualizerBars(isPlaying: Boolean) {
     if(isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "eq")
 
-        val bar1 by infiniteTransition.animateFloat(
+        val bar1 = infiniteTransition.animateFloat(
             initialValue = 0.3f, targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 tween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse
             ), label = "b1"
         )
-        val bar2 by infiniteTransition.animateFloat(
+        val bar2 = infiniteTransition.animateFloat(
             initialValue = 1f, targetValue = 0.4f,
             animationSpec = infiniteRepeatable(
                 tween(300, easing = FastOutSlowInEasing), RepeatMode.Reverse
             ), label = "b2"
         )
-        val bar3 by infiniteTransition.animateFloat(
+        val bar3 = infiniteTransition.animateFloat(
             initialValue = 0.5f, targetValue = 0.9f,
             animationSpec = infiniteRepeatable(
                 tween(500, easing = FastOutSlowInEasing), RepeatMode.Reverse
             ), label = "b3"
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.height(18.dp)
-        ) {
-            listOf(bar1, bar2, bar3).forEach { fraction ->
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .fillMaxHeight(fraction)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White)
+        val bars = listOf(bar1, bar2, bar3) // cada uno es State<Float>, declarado con "="
+
+        // Se lee .value dentro del Canvas para dibujar sin recomponer en cada frame
+        Canvas(Modifier.size(width = 15.dp, height = 18.dp)) {
+            val barWidth = 3.dp.toPx()
+            val radius = CornerRadius(2.dp.toPx())
+            bars.forEachIndexed { i, bar ->
+                val barHeight = size.height * bar.value
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(i * barWidth * 2, size.height - barHeight),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = radius,
                 )
             }
         }

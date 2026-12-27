@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -55,11 +54,12 @@ class AlbumsViewModel @Inject constructor(
 
     private val searchQuery = MutableStateFlow("")
 
-    private var pagingSource: androidx.paging.PagingSource<Int, Album>? = null
-
+    // room-paging invalida la fuente ante cualquier escritura en la tabla
+    // (también un UPDATE), así que ya no hace falta invalidarla a mano ni
+    // contar filas: sin el antiguo debounce de 500 ms, cada lote guardado
+    // por la sincronización puede recargar la lista en pantalla.
     // Al cambiar el orden se reinicia el Pager con una fuente nueva que ya
-    // captura el orden elegido; `pagingSource` sigue apuntando a la vigente
-    // para que `observeLibraryChanges()` pueda invalidarla.
+    // captura el orden elegido.
     @OptIn(ExperimentalCoroutinesApi::class)
     val pagedAlbums: Flow<PagingData<Album>> = _uiState
         .map { it.sortOrder }
@@ -68,7 +68,7 @@ class AlbumsViewModel @Inject constructor(
             Pager(
                 config = PagingConfig(pageSize = 20, prefetchDistance = 5, enablePlaceholders = false),
                 pagingSourceFactory = {
-                    albumRepository.getAlbumsPaged(order).also { pagingSource = it }
+                    albumRepository.getAlbumsPaged(order)
                 }
             ).flow
         }
@@ -76,21 +76,6 @@ class AlbumsViewModel @Inject constructor(
 
     init {
         observeSearch()
-        observeLibraryChanges()
-    }
-
-    /**
-     * The custom PagingSource bypasses Room's automatic invalidation, so a
-     * library sync would otherwise stay invisible until process restart.
-     */
-    @OptIn(FlowPreview::class)
-    private fun observeLibraryChanges() {
-        viewModelScope.launch {
-            albumRepository.observeAlbumsChanged()
-                .drop(1) // Skip the initial count snapshot.
-                .debounce(500L.milliseconds)
-                .collect { pagingSource?.invalidate() }
-        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)

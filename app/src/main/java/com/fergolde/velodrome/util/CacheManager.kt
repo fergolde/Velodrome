@@ -158,6 +158,19 @@ class CacheManager @Inject constructor(
     }
 
     /**
+     * Ids de los tracks con audio en la caché musical de la cuenta activa
+     * (punto 11): se leen las claves de disco y se filtran por el scope de
+     * [CredentialsManager.getAccountScope()] a través de la factoría, sin
+     * construir ninguna clave a mano. Incluye descargas parciales: la
+     * completitud se verifica después con [isTrackFullyCached].
+     */
+    fun cachedTrackIdsForCurrentAccount(): List<String> =
+        NavidromeCacheKeyFactory.trackIdsFromCacheKeys(
+            simpleCache.keys,
+            credentialsManager.getAccountScope()
+        )
+
+    /**
      * Valida si un track está completamente cacheado.
      */
     fun isTrackFullyCached(trackId: String, expectedSizeBytes: Long): Boolean {

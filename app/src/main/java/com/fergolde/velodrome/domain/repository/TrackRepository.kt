@@ -4,6 +4,14 @@ import com.fergolde.velodrome.domain.model.Track
 import kotlinx.coroutines.flow.Flow
 
 /**
+ * Tema local con el género de su álbum ya resuelto (nulo cuando el tema no
+ * tiene álbum en local o el álbum no está etiquetado). Es el dato que
+ * devuelve el muestreo acotado de la radio inteligente: presentación no
+ * necesita saber de entidades ni de joins.
+ */
+data class TrackWithGenre(val track: Track, val genre: String?)
+
+/**
  * Repository interface for track/song operations.
  */
 interface TrackRepository {
@@ -23,4 +31,19 @@ interface TrackRepository {
 
     /** Album genre for a track, used to pick an equalizer preset. */
     suspend fun getGenreForTrack(trackId: String): String?
+
+    /** Tema local por id, o nulo si no está en Room (semilla de radio sin sincronizar). */
+    suspend fun getLocalTrackById(trackId: String): Track?
+
+    /** Muestra acotada del núcleo de la radio por canción: mismo género o mismo artista que la semilla. */
+    suspend fun sampleSongCore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre>
+
+    /** Muestra acotada de exploración de la radio por canción: fuera semilla, artista y género de la semilla. */
+    suspend fun sampleSongExplore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre>
+
+    /** Muestra acotada del núcleo de la radio por artista. */
+    suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenre>
+
+    /** Muestra acotada de exploración de la radio por artista. */
+    suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenre>
 }

@@ -33,8 +33,35 @@ class NavidromeCacheKeyFactory(
          * string, so scoping one side without the other would make offline
          * detection silently wrong.
          */
+        /**
+         * Prefijo de las claves de audio de un [accountScope]: la parte del
+         * formato que identifica la cuenta. [trackCacheKey] se construye
+         * sobre él y la lectura de claves ([trackIdsFromCacheKeys]) filtra
+         * por él, así que ambos lados no pueden desincronizarse.
+         */
+        fun trackScopePrefix(accountScope: String): String =
+            "navidrome_${accountScope}_track_"
+
         fun trackCacheKey(accountScope: String, trackId: String): String =
-            "navidrome_${accountScope}_track_$trackId"
+            "${trackScopePrefix(accountScope)}$trackId"
+
+        /**
+         * Ids de track de [keys] que pertenecen a [accountScope] (punto 11):
+         * la inversa pura de [trackCacheKey] para leer las claves que ya hay
+         * en disco. Las claves de otro scope y las malformadas (sin el
+         * prefijo del scope o con el id vacío) se ignoran. Función pura para
+         * que el filtrado por cuenta sea testeable en JVM sin Media3.
+         */
+        fun trackIdsFromCacheKeys(keys: Collection<String>, accountScope: String): List<String> {
+            val prefix = trackScopePrefix(accountScope)
+            return keys.mapNotNull { key ->
+                if (!key.startsWith(prefix)) {
+                    null
+                } else {
+                    key.removePrefix(prefix).takeIf { it.isNotEmpty() }
+                }
+            }
+        }
 
         /**
          * Claves de caché de varios tracks bajo un mismo [accountScope] (S4):

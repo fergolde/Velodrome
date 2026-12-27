@@ -17,10 +17,7 @@ interface NavidromeApi {
     suspend fun ping(): SubsonicResponse
 
     @GET("rest/getArtists.view")
-    suspend fun getArtists(
-        @Query("size") size: Int = 50,
-        @Query("offset") offset: Int = 0
-    ): SubsonicResponse
+    suspend fun getArtists(): SubsonicResponse
 
     @GET("rest/getAlbum.view")
     suspend fun getAlbum(

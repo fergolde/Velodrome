@@ -8,6 +8,7 @@ import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.usecase.ArtistUseCases
 import com.fergolde.velodrome.domain.repository.DEFAULT_ARTIST_ALBUM_SORT_ORDER
 import com.fergolde.velodrome.domain.repository.SettingsRepository
+import com.fergolde.velodrome.domain.usecase.GatherArtistTracksUseCase
 import com.fergolde.velodrome.domain.usecase.GetArtistUseCase
 import com.fergolde.velodrome.domain.usecase.GetTracksForAlbumIdsUseCase
 import com.fergolde.velodrome.domain.usecase.ObserveTracksByAlbumUseCase
@@ -50,6 +51,7 @@ class ArtistDetailViewModelTest {
     private val syncTracksForAlbumUseCase: SyncTracksForAlbumUseCase = mockk()
     private val observeTracksByAlbumUseCase: ObserveTracksByAlbumUseCase = mockk()
     private val getTracksForAlbumIdsUseCase: GetTracksForAlbumIdsUseCase = mockk(relaxed = true)
+    private val gatherArtistTracksUseCase: GatherArtistTracksUseCase = mockk(relaxed = true)
     private val playerManager: PlayerManager = mockk(relaxed = true)
     private val smartRadioEngine: SmartRadioEngine = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
@@ -69,7 +71,8 @@ class ArtistDetailViewModelTest {
         getOfflineTracks = mockk(),
         getTopGlobalTracks = mockk(),
         getAllLocalTracks = mockk(),
-        getTracksForAlbumIds = getTracksForAlbumIdsUseCase
+        getTracksForAlbumIds = getTracksForAlbumIdsUseCase,
+        gatherArtistTracks = gatherArtistTracksUseCase
     )
 
     @Before
@@ -98,7 +101,7 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `playAll clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.playAll()
@@ -108,7 +111,7 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `shuffleAll clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.shuffleAll()
@@ -118,12 +121,45 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `addToQueue clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.addToQueue()
 
         assertFalse(viewModel.uiState.value.isPreparingPlayback)
+    }
+
+    /**
+     * Añadir todo el artista a la cola debe hacerse en una sola llamada con
+     * la lista completa: una llamada por canción copia la playlist y envía
+     * un comando al MediaController por tema.
+     */
+    @Test(timeout = 5_000)
+    fun `addToQueue añade toda la lista en una sola llamada`() = runTest {
+        val tracks = listOf(
+            Track(
+                id = "t1", albumId = "al1", title = "One", durationSec = 60,
+                sizeBytes = 0L, trackNumber = 1
+            ),
+            Track(
+                id = "t2", albumId = "al1", title = "Two", durationSec = 60,
+                sizeBytes = 0L, trackNumber = 2
+            )
+        )
+        coEvery { gatherArtistTracksUseCase(any()) } returns tracks
+
+        var queuedTracks: List<Track>? = null
+        every { playerManager.addToQueue(any<List<Track>>()) } answers {
+            queuedTracks = firstArg<List<Track>>()
+        }
+
+        val viewModel = createViewModel()
+        viewModel.addToQueue()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.addToQueue(any<List<Track>>()) }
+        verify(exactly = 0) { playerManager.addToQueue(any<Track>()) }
+        assertEquals(tracks.size, queuedTracks?.size)
     }
 
     /**

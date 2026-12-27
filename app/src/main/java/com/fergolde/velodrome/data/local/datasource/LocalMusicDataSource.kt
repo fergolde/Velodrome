@@ -5,6 +5,7 @@ import com.fergolde.velodrome.data.local.dao.ArtistDao
 import com.fergolde.velodrome.data.local.dao.TrackDao
 import com.fergolde.velodrome.data.local.entity.AlbumEntity
 import com.fergolde.velodrome.data.local.entity.ArtistEntity
+import androidx.paging.PagingSource
 import com.fergolde.velodrome.domain.model.AlbumSortOrder
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
@@ -19,13 +20,11 @@ class LocalMusicDataSource @Inject constructor(
     // Artists
     fun observeAllArtists(): Flow<List<ArtistEntity>> = artistDao.getAllArtists()
 
-    suspend fun getArtistsPage(offset: Int, limit: Int): List<ArtistEntity> = artistDao.getArtistsPage(offset, limit)
+    fun getArtistsPage(): PagingSource<Int, ArtistEntity> = artistDao.getArtistsPage()
 
     suspend fun searchArtists(query: String): List<ArtistEntity> = artistDao.searchArtists(query)
 
     suspend fun getRandomArtists(limit: Int): List<ArtistEntity> = artistDao.getRandomArtists(limit)
-
-    fun observeArtistCount(): Flow<Int> = artistDao.observeArtistCount()
 
     suspend fun insertArtists(artists: List<ArtistEntity>) = artistDao.insertArtists(artists)
 
@@ -33,18 +32,17 @@ class LocalMusicDataSource @Inject constructor(
     fun observeAllAlbums(): Flow<List<AlbumEntity>> = albumDao.getAllAlbums()
 
     /**
-     * Página de álbumes según [order]. El valor por defecto es
-     * [AlbumSortOrder.TITLE_ASC], el comportamiento que ya tenía la lista (S2).
+     * Fuente de páginas de álbumes según [order] (room-paging). El valor por
+     * defecto es [AlbumSortOrder.TITLE_ASC], el comportamiento que ya tenía
+     * la lista (S2).
      */
-    suspend fun getAlbumsPage(
-        offset: Int,
-        limit: Int,
+    fun getAlbumsPage(
         order: AlbumSortOrder = AlbumSortOrder.TITLE_ASC
-    ): List<AlbumEntity> = when (order) {
-        AlbumSortOrder.TITLE_ASC -> albumDao.getAlbumsPageByTitleAsc(offset, limit)
-        AlbumSortOrder.TITLE_DESC -> albumDao.getAlbumsPageByTitleDesc(offset, limit)
-        AlbumSortOrder.YEAR_ASC -> albumDao.getAlbumsPageByYearAsc(offset, limit)
-        AlbumSortOrder.YEAR_DESC -> albumDao.getAlbumsPageByYearDesc(offset, limit)
+    ): PagingSource<Int, AlbumEntity> = when (order) {
+        AlbumSortOrder.TITLE_ASC -> albumDao.getAlbumsPageByTitleAsc()
+        AlbumSortOrder.TITLE_DESC -> albumDao.getAlbumsPageByTitleDesc()
+        AlbumSortOrder.YEAR_ASC -> albumDao.getAlbumsPageByYearAsc()
+        AlbumSortOrder.YEAR_DESC -> albumDao.getAlbumsPageByYearDesc()
     }
 
     suspend fun searchAlbums(query: String): List<AlbumEntity> = albumDao.searchAlbums(query)
@@ -52,8 +50,6 @@ class LocalMusicDataSource @Inject constructor(
     suspend fun getRandomAlbums(limit: Int): List<AlbumEntity> = albumDao.getRandomAlbums(limit)
 
     suspend fun getAlbumCount(): Int = albumDao.getAlbumCount()
-
-    fun observeAlbumCount(): Flow<Int> = albumDao.observeAlbumCount()
 
     suspend fun getMinYear(): Int? = albumDao.getMinYear()
 

@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.fergolde.velodrome.data.local.queue.QueuePersistCoordinator
 import com.fergolde.velodrome.data.local.queue.QueueSnapshot
 import com.fergolde.velodrome.data.local.queue.QueueSnapshotStore
 import com.fergolde.velodrome.data.local.queue.toDto
@@ -57,6 +58,42 @@ internal fun adjustedCurrentIndex(current: Int, from: Int, to: Int): Int = when 
     from < current && to >= current -> current - 1
     from > current && to <= current -> current + 1
     else -> current
+}
+
+/**
+ * Resuelve el tema sonando por el índice del controller, no por un mapa
+ * id→primer índice: con una canción duplicada en la cola (`[A, B, A]`), el
+ * índice 2 debe marcar la fila 2. Devuelve el índice solo si está dentro de
+ * [playlist] y el id coincide con el tema de esa posición; en otro caso, null.
+ */
+internal fun resolveCurrentTrackIndex(playlist: List<Track>, mediaItemIndex: Int, mediaItemId: String): Int? {
+    if (mediaItemIndex !in playlist.indices) return null
+    return mediaItemIndex.takeIf { playlist[it].id == mediaItemId }
+}
+
+/**
+ * Salta a la posición [index] de la cola ya cargada en el [controller] sin
+ * reconstruir ningún `MediaItem`. Con la cola vacía o el reproductor en
+ * `STATE_IDLE`, `seekTo` + `play` no arranca: hace falta `prepare()`.
+ *
+ * @return `true` si el índice estaba en rango y se hizo el salto.
+ */
+internal fun seekToQueueIndex(controller: MediaController, index: Int): Boolean {
+    if (index !in 0 until controller.mediaItemCount) return false
+    controller.seekTo(index, 0L)
+    if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
+    controller.play()
+    return true
+}
+
+/**
+ * Vacía la cola del [controller]: `stop()` + `clearMediaItems()`.
+ * Detener sin limpiar dejaría un tema fantasma en la timeline que la
+ * siguiente inserción heredaría. Nulo es un no-op.
+ */
+internal fun clearControllerQueue(controller: MediaController?) {
+    controller?.stop()
+    controller?.clearMediaItems()
 }
 
 /**
@@ -116,9 +153,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
     private val _playlist = MutableStateFlow<List<Track>>(emptyList())
     val playlist: StateFlow<List<Track>> = _playlist.asStateFlow()
 
-    /** First index for each track id, kept in sync with [playlist] to avoid O(n) scans. */
-    private var indexById: Map<String, Int> = emptyMap()
-
     private val _currentIndex = MutableStateFlow(0)
     val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
 
@@ -145,8 +179,17 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
     private var loadMoreCallback: (() -> Unit)? = null
     private val retryAttempts = mutableMapOf<String, Int>()
 
-    @Volatile
-    private var persistDirty = false
+    /**
+     * Dueño del bucle de persistencia: debounce trailing, escritura de la lista
+     * solo cuando cambia y del estado ligero en cada evento. Los hooks se
+     * ejecutan en este scope (hilo principal), así que la posición del
+     * controller se captura en Main antes de saltar a IO dentro de cada hook.
+     */
+    private val persistCoordinator = QueuePersistCoordinator(
+        writeTracks = { writePersistedTracks() },
+        writeState = { writePersistedState() },
+        debounceMs = PERSIST_DEBOUNCE_MS
+    )
     private var persistJob: Job? = null
 
     /**
@@ -302,62 +345,88 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
 
     private fun updatePlaylist(tracks: List<Track>) {
         _playlist.value = tracks
-        indexById = buildMap {
-            tracks.forEachIndexed { index, track ->
-                if (track.id !in this) put(track.id, index)
-            }
-        }
+        // Único sitio donde cambia la lista: marca lista y estado, porque el
+        // índice y la posición quedan referidos a la lista nueva.
+        persistCoordinator.markTracksChanged()
+        schedulePersist()
     }
 
     private fun updateCurrentTrackFromMediaItem(mediaItem: MediaItem) {
-        val playlist = _playlist.value
-        val index = indexById[mediaItem.mediaId] ?: return
+        val controller = mediaController ?: return
+        val index = resolveCurrentTrackIndex(_playlist.value, controller.currentMediaItemIndex, mediaItem.mediaId) ?: return
+        val track = _playlist.value[index]
         _currentIndex.value = index
-        _currentTrack.value = playlist[index]
-        _currentTrackId.value = playlist[index].id
+        _currentTrack.value = track
+        _currentTrackId.value = track.id
     }
 
     // ─── Queue persistence (local, event-driven, debounced) ─────────────────
 
     /**
-     * Schedules a queue snapshot write. Rapid bursts (transition -> pause ->
-     * seek callbacks) coalesce into a single write ~300ms after the last event,
-     * and JSON serialization + disk I/O run on IO so the main thread only
-     * flips a flag. The snapshot is built AFTER the quiet window from the
-     * current state, so it is never stale.
+     * Marca solo el estado ligero (índice/posición) para persistir: pausa,
+     * transición de tema y seeks. Los cambios de lista no pasan por aquí:
+     * los marca [updatePlaylist], único sitio donde la lista cambia.
+     * Las ráfagas se coalescen en el debounce del coordinador y este construye
+     * lo que escribe DESPUÉS de la ventana tranquila, nunca con datos viejos.
      */
     private fun persistQueue() {
-        persistDirty = true
+        persistCoordinator.markStateChanged()
+        schedulePersist()
+    }
+
+    /** Arranca el bucle del coordinador si no hay una corrida activa (vuelo único). */
+    private fun schedulePersist() {
         if (persistJob?.isActive == true) return
-        persistJob = playerScope.launch {
-            while (persistDirty) {
-                persistDirty = false
-                delay(PERSIST_DEBOUNCE_MS.milliseconds)
-            }
-            // Capture position on the main thread: MediaController forbids calls from IO.
-            val positionMs = mediaController?.currentPosition ?: _currentPosition.value
-            withContext(Dispatchers.IO) {
-                val tracks = _playlist.value
-                if (tracks.isNotEmpty()) {
-                    // Un disco lleno o ilegible no puede cortar la reproducción.
-                    runQueueIoGuarded("save") {
-                        queueSnapshotStore.save(
-                            QueueSnapshot(
-                                tracks = tracks.map { it.toDto() },
-                                currentIndex = _currentIndex.value.coerceIn(0, tracks.lastIndex),
-                                positionMs = positionMs
-                            )
-                        )
-                    }
-                }
-            }
+        persistJob = playerScope.launch { persistCoordinator.run() }
+    }
+
+    /**
+     * Escribe la lista completa. La posición se captura en el hilo principal
+     * (MediaController no admite llamadas desde IO) antes de saltar a IO. Un
+     * disco lleno o ilegible no puede cortar la reproducción: se registra y
+     * se devuelve `false` para que el coordinador reintente en otra pasada
+     * sin escribir el estado encima de una lista vieja.
+     */
+    private suspend fun writePersistedTracks(): Boolean {
+        val positionMs = mediaController?.currentPosition ?: _currentPosition.value
+        val tracks = _playlist.value
+        if (tracks.isEmpty()) return true
+        val index = _currentIndex.value.coerceIn(0, tracks.lastIndex)
+        val dtos = tracks.map { it.toDto() }
+        return withContext(Dispatchers.IO) {
+            runQueueIoGuarded("saveTracks") {
+                queueSnapshotStore.saveTracks(dtos, index, positionMs)
+            } != null
         }
     }
 
-    /** Cancels any pending debounced write so it cannot resurrect a cleared queue. */
+    /**
+     * Escribe solo el estado ligero, sin tocar la lista: es el camino barato
+     * de pausar y buscar. Incluye el id del tema sonando para que, si la app
+     * muere entre escrituras, la posición no se aplique a otro tema.
+     */
+    private suspend fun writePersistedState(): Boolean {
+        val positionMs = mediaController?.currentPosition ?: _currentPosition.value
+        val tracks = _playlist.value
+        if (tracks.isEmpty()) return true
+        val index = _currentIndex.value.coerceIn(0, tracks.lastIndex)
+        val trackId = tracks[index].id
+        return withContext(Dispatchers.IO) {
+            runQueueIoGuarded("saveState") {
+                queueSnapshotStore.saveState(index, positionMs, trackId)
+            } != null
+        }
+    }
+
+    /**
+     * Cancela cualquier escritura pendiente y vacía ambos almacenes para que
+     * nada resucite la cola: el coordinador invalida su generación en curso y
+     * el job se cancela antes de lanzar el borrado.
+     */
     private fun clearPersistedQueue() {
-        persistDirty = false
+        persistCoordinator.clearPending()
         persistJob?.cancel()
+        persistJob = null
         // El borrado es best-effort: si el disco falla, la cola en memoria ya está vacía.
         playerScope.launch { runQueueIoGuarded("clear") { queueSnapshotStore.clear() } }
     }
@@ -409,7 +478,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         val mediaItems = playlist.map { buildMediaItem(it) }
 
         doPlayWithController(mediaItems, startIndex)
-        persistQueue()
     }
 
     private fun doPlayWithController(mediaItems: List<MediaItem>, startIndex: Int) {
@@ -531,7 +599,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         updatePlaylist(currentPlaylist)
 
         val mediaItems = tracks.map { buildMediaItem(it) }
-        persistQueue()
 
         withController { controller ->
             controller.addMediaItems(index, mediaItems)
@@ -548,7 +615,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         updatePlaylist(_playlist.value + tracks)
 
         val mediaItems = tracks.map { buildMediaItem(it) }
-        persistQueue()
 
         withController { controller ->
             controller.addMediaItems(mediaItems)
@@ -560,7 +626,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         consumePendingRestore()
         updatePlaylist(_playlist.value + tracks)
         val mediaItems = tracks.map { buildMediaItem(it) }
-        persistQueue()
 
         withController { controller ->
             controller.addMediaItems(mediaItems)
@@ -629,6 +694,19 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         persistQueue()
     }
 
+    /**
+     * Salta al tema [index] de la cola ya cargada, sin reconstruir la cola:
+     * solo `seekTo` (y `prepare()` si el reproductor está en `STATE_IDLE`).
+     * El listener de transición sigue siendo la única fuente de verdad para
+     * el tema sonando; aquí no se toca `_currentTrack`/`_currentIndex`.
+     */
+    fun seekToIndex(index: Int) {
+        consumePendingRestore()
+        withController { controller ->
+            if (seekToQueueIndex(controller, index)) persistQueue()
+        }
+    }
+
     fun next(): Boolean {
         consumePendingRestore()
         val controller = mediaController ?: return false
@@ -666,9 +744,11 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
         currentList.removeAt(index)
         updatePlaylist(currentList)
 
-        // If playlist is empty, stop playback and forget the persisted queue
+        // If playlist is empty, stop playback and forget the persisted queue.
+        // Hay que limpiar también la cola del controller: con solo stop()
+        // quedaría un tema fantasma detrás de la siguiente inserción.
         if (currentList.isEmpty()) {
-            mediaController?.stop()
+            clearControllerQueue(mediaController)
             _currentIndex.value = 0
             _currentTrack.value = null
             _currentTrackId.value = null
@@ -677,8 +757,7 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
             clearPersistedQueue()
             return
         }
-        persistQueue()
-        
+
         // Remove from MediaController
         mediaController?.removeMediaItem(index)
         
@@ -717,7 +796,6 @@ class AudioPlayerManager @OptIn(UnstableApi::class)
 
         _currentIndex.value = adjustedCurrentIndex(_currentIndex.value, from, to)
 
-        persistQueue()
         mediaController?.moveMediaItem(from, to)
     }
 

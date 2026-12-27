@@ -2,6 +2,7 @@ package com.fergolde.velodrome.data.repository
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import com.fergolde.velodrome.data.TimedCache
 import com.fergolde.velodrome.data.local.dao.TrackDao
 import com.fergolde.velodrome.data.local.mapper.toDomain
 import com.fergolde.velodrome.data.local.mapper.toEntity
@@ -11,6 +12,7 @@ import com.fergolde.velodrome.data.remote.requireOk
 import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.repository.TrackRepository
+import com.fergolde.velodrome.domain.repository.TrackWithGenre
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.evictCachedAudioBestEffort
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,27 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
     private val trackDao: TrackDao,
     private val cacheManager: CacheManager
 ) : TrackRepository {
+
+    /**
+     * Constructor secundario solo para tests JVM: permite inyectar un reloj
+     * falso sobre la caché del Top 100. El constructor de Hilt no cambia.
+     */
+    @OptIn(UnstableApi::class)
+    internal constructor(
+        api: NavidromeApi,
+        trackDao: TrackDao,
+        cacheManager: CacheManager,
+        nowMs: () -> Long
+    ) : this(api, trackDao, cacheManager) {
+        topTracksCache = TimedCache(TOP_GLOBAL_TRACKS_TTL_MS, nowMs)
+    }
+
+    // Lista completa ya rankeada del Top global (sin `take(size)`): así un
+    // `size` menor posterior se sirve desde caché y uno mayor que lo
+    // cacheado re-pide a red. TTL de 24h: el Top cambia despacio y pedía
+    // 51 peticiones por pulsación.
+    internal var topTracksCache: TimedCache<List<Track>> =
+        TimedCache(TOP_GLOBAL_TRACKS_TTL_MS)
 
     override fun observeTracksByAlbum(albumId: String): Flow<List<Track>> {
         return trackDao.observeTracksByAlbum(albumId).map { entities ->
@@ -146,16 +169,46 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
     override suspend fun getGenreForTrack(trackId: String): String? =
         trackDao.findGenreByTrackId(trackId)
 
+    override suspend fun getLocalTrackById(trackId: String): Track? =
+        trackDao.getTrackById(trackId)?.toDomain()
+
+    // Las muestras de la radio inteligente (punto 12) se resuelven en SQL con
+    // LEFT JOIN: el género ya viene en la fila y los temas sin álbum llegan
+    // con género nulo. La cancelación se propaga sola al no mediar runCatching.
+    override suspend fun sampleSongCore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleSongCore(seedTrackId, artistName, genre, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleSongExplore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleSongExplore(seedTrackId, artistName, genre, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleArtistCore(artistName, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleArtistExplore(artistName, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
     override suspend fun getTracksForAlbumIds(albumIds: List<String>): List<Track> {
         if (albumIds.isEmpty()) return emptyList()
         return trackDao.getTracksForAlbumIds(albumIds).map { it.toDomain() }
     }
 
+    /**
+     * Tracks disponibles offline (punto 11): se parte de los ids con audio
+     * en la caché de la cuenta activa, no de toda la tabla de tracks. Sin
+     * ids cacheados se retorna vacío sin tocar Room; con ids, solo se leen
+     * esas filas (troceadas, S5) y la completitud se verifica después,
+     * porque la clave en disco también cubre descargas parciales. El llamante
+     * mezcla el resultado, así que el orden no importa y no se ordena.
+     */
     @OptIn(UnstableApi::class)
     override suspend fun getOfflineTracks(): List<Track> = withContext(Dispatchers.IO) {
-        val allLocalTracks = trackDao.getAllTracksOnce()
+        val cachedTrackIds = cacheManager.cachedTrackIdsForCurrentAccount()
+        if (cachedTrackIds.isEmpty()) return@withContext emptyList()
 
-        allLocalTracks.filter { track ->
+        val localTracks = cachedTrackIds.chunked(OFFLINE_TRACKS_CHUNK_SIZE)
+            .flatMap { chunk -> trackDao.getTracksByIds(chunk) }
+
+        localTracks.filter { track ->
             cacheManager.isTrackFullyCached(track.id, track.sizeBytes)
         }.map { it.toDomain() }
     }
@@ -164,32 +217,44 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
     @OptIn(UnstableApi::class)
     override suspend fun getTopGlobalTracks(size: Int): Result<List<Track>> {
         return runCatchingWithCancellation {
-            val response = api.getAlbumList2(type = "frequent", size = 50)
-            response.requireOk()
-            val albums = response.response.albumList2?.albums ?: emptyList()
+            val cached = topTracksCache.get()
+            if (cached != null && cached.size >= size) {
+                cached.take(size)
+            } else {
+                val response = api.getAlbumList2(type = "frequent", size = 50)
+                response.requireOk()
+                val albums = response.response.albumList2?.albums ?: emptyList()
 
-            val semaphore = Semaphore(5)
-            val allTracks = supervisorScope {
-                albums.map { album ->
-                    async {
-                        semaphore.withPermit {
-                            // Tolerante a fallos por álbum, pero la cancelación
-                            // del scope tiene que propagarse: un `runCatching`
-                            // desnudo la convertía en una lista vacía exitosa.
-                            runCatchingWithCancellation {
-                                val albumResponse = api.getAlbum(album.id)
-                                albumResponse.response.album?.songs ?: emptyList()
-                            }.getOrDefault(emptyList()).map { mapSongDto(it, album.id) }
+                val semaphore = Semaphore(5)
+                val allTracks = supervisorScope {
+                    albums.map { album ->
+                        async {
+                            semaphore.withPermit {
+                                // Tolerante a fallos por álbum, pero la cancelación
+                                // del scope tiene que propagarse: un `runCatching`
+                                // desnudo la convertía en una lista vacía exitosa.
+                                runCatchingWithCancellation {
+                                    val albumResponse = api.getAlbum(album.id)
+                                    albumResponse.response.album?.songs ?: emptyList()
+                                }.getOrDefault(emptyList()).map { mapSongDto(it, album.id) }
+                            }
                         }
-                    }
-                }.awaitAll().flatten()
-            }
+                    }.awaitAll().flatten()
+                }
 
-            allTracks
-                .filter { it.playCount > 0 }
-                .distinctBy { it.id }
-                .sortedByDescending { it.playCount }
-                .take(size)
+                // Se cachea la lista rankeada completa, sin `take(size)`: cada
+                // llamador recibe su `take(size)` y un `size` mayor que lo
+                // cacheado vuelve a pedir. Ni los fallos (excepción fuera de
+                // este bloque) ni una lista vacía entran en caché.
+                val ranked = allTracks
+                    .filter { it.playCount > 0 }
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.playCount }
+                if (ranked.isNotEmpty()) {
+                    topTracksCache.put(ranked)
+                }
+                ranked.take(size)
+            }
         }
     }
 
@@ -199,8 +264,14 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
     }
 }
 
+/** TTL de la caché en memoria del Top global de tracks: 24 horas. */
+internal const val TOP_GLOBAL_TRACKS_TTL_MS: Long = 24L * 60 * 60 * 1000
+
 /** Tamaño máximo de chunk al podar tracks: bound y muy por debajo del límite de parámetros de SQLite (S5). */
 internal const val TRACK_PRUNE_CHUNK_SIZE = 500
+
+/** Tamaño máximo de chunk al leer tracks offline por ids cacheados: parámetros bound, por debajo del límite de SQLite (S5, punto 11). */
+internal const val OFFLINE_TRACKS_CHUNK_SIZE = 500
 
 /**
  * Tracks locales del álbum que el servidor ya no devuelve (S2): la

@@ -4,6 +4,7 @@ import android.util.Log
 import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.di.IoDispatcher
 import com.fergolde.velodrome.domain.model.Track
+import com.fergolde.velodrome.domain.repository.TrackWithGenre
 import com.fergolde.velodrome.domain.usecase.AlbumUseCases
 import com.fergolde.velodrome.domain.usecase.TrackUseCases
 import com.fergolde.velodrome.presentation.player.PlayerManager
@@ -89,12 +90,13 @@ class SmartRadioEngine @Inject constructor(
     // ── Smart contexts (Song / Artist) ──────────────────────────────────────
     private var corePool = mutableListOf<SmartItem>()
     private var explorePool = mutableListOf<SmartItem>()
-    private var genreByAlbum: Map<String, String?> = emptyMap()
-
-    /** Whole-library snapshot cached across radio sessions (see [loadLocalLibrary]). */
-    private var libraryCache: List<SmartItem>? = null
-    private var libraryCacheAlbumCount = -1
     private var explorationBias = ARTIST_EXPLORE_START
+
+    // Copias de solo lectura de los pools para las pruebas del motor: el
+    // estado interno sigue siendo privado y confinado al dispatcher serial.
+    internal val corePoolSnapshot: List<SmartItem> get() = corePool.toList()
+    internal val explorePoolSnapshot: List<SmartItem> get() = explorePool.toList()
+    internal val sessionPlayedIdsSnapshot: Set<String> get() = sessionPlayedIds.toSet()
 
     /** Set for Song seeds: the seed itself always opens the mix. */
     private var smartSeedTrack: Track? = null
@@ -108,17 +110,15 @@ class SmartRadioEngine @Inject constructor(
     }
 
     /**
-     * A server-side ID migration invalidates the cached library snapshot and
-     * any running session, both keyed by server IDs. Runs on the confined
-     * radio dispatcher so it cannot race with a pool build.
+     * A server-side ID migration invalidates any running session, keyed by
+     * server IDs. Runs on the confined radio dispatcher so it cannot race
+     * with a pool build.
      */
     private fun invalidateAfterServerReset() {
         sessionGen++
         engineJob?.cancel()
         playerManager.setLoadMoreCallback { }
         clearRadioState(context = null)
-        libraryCache = null
-        libraryCacheAlbumCount = -1
     }
 
     /** Removes and returns a random element, or null when empty. */
@@ -131,7 +131,7 @@ class SmartRadioEngine @Inject constructor(
      * ids are forgotten (re-picks become possible again, which beats unbounded
      * memory).
      */
-    private fun rememberPlayedTrack(id: String) {
+    internal fun rememberPlayedTrack(id: String) {
         sessionPlayedIds.add(id)
         while (sessionPlayedIds.size > MAX_SESSION_PLAYED_IDS) {
             sessionPlayedIds.remove(sessionPlayedIds.first())
@@ -299,51 +299,75 @@ class SmartRadioEngine @Inject constructor(
 
     // ── Smart contexts ────────────────────────────────────────────────────────
 
-    private suspend fun buildSongPools(seedTrackId: String) {
-        val all = loadLocalLibrary()
-        val seed = all.firstOrNull { it.track.id == seedTrackId }
+    /**
+     * Pools de la radio por canción desde muestras SQL acotadas (punto 12),
+     * en vez de la biblioteca completa: la semilla se resuelve con una sola
+     * consulta y su género con la lectura local existente. Si la muestra
+     * sale entera ya reproducida se pide otra (reintentos acotados) y, si
+     * ambos pools acaban vacíos, se rescata del servidor.
+     */
+    internal suspend fun buildSongPools(seedTrackId: String) {
+        val seed = trackUseCases.getLocalTrackById(seedTrackId)
         if (seed == null) {
             // Seed not resolvable locally: fall back to server random discovery.
             topUpExploreFromServer(force = true)
             return
         }
-        smartSeedTrack = seed.track
-        val core = all.filter {
-            it !== seed && (
-                (seed.genre != null && it.genre == seed.genre) ||
-                    it.track.artistName == seed.track.artistName
-                )
+        val genre = trackUseCases.getGenreForTrack(seedTrackId)
+        smartSeedTrack = seed
+        val excluded = baselineExclusions() + seed.id
+        val core = sampleFiltered(excluded) {
+            trackUseCases.sampleSongCore(seed.id, seed.artistName, genre, POOL_SAMPLE_SIZE)
         }
-        val chosenIds = core.map { it.track.id }.toSet() + seed.track.id
-        val explore = all.filter { it.track.id !in chosenIds }
-
+        val explore = sampleFiltered(excluded + core.map { it.track.id }) {
+            trackUseCases.sampleSongExplore(seed.id, seed.artistName, genre, POOL_SAMPLE_SIZE)
+        }
         replaceSmartPools(core.shuffled(), explore.shuffled())
+        if (corePool.isEmpty() && explorePool.isEmpty()) {
+            topUpExploreFromServer(force = true)
+        }
     }
 
-    private suspend fun buildArtistPools(artistName: String) {
-        val all = loadLocalLibrary()
-        val core = all.filter { it.track.artistName == artistName }
-        val explore = all.filter { it.track.artistName != artistName }
+    /** Pools de la radio por artista, con el mismo muestreo acotado. */
+    internal suspend fun buildArtistPools(artistName: String) {
+        val excluded = baselineExclusions()
+        val core = sampleFiltered(excluded) {
+            trackUseCases.sampleArtistCore(artistName, POOL_SAMPLE_SIZE)
+        }
+        val explore = sampleFiltered(excluded + core.map { it.track.id }) {
+            trackUseCases.sampleArtistExplore(artistName, POOL_SAMPLE_SIZE)
+        }
         replaceSmartPools(core.shuffled(), explore.shuffled())
+        if (corePool.isEmpty() && explorePool.isEmpty()) {
+            topUpExploreFromServer(force = true)
+        }
     }
 
     /**
-     * Whole-library snapshot for pool building, cached across radio sessions.
-     * A COUNT(*) album probe detects library changes cheaply; the full
-     * re-materialization of both Room tables only happens when the count
-     * differs from the cached one.
+     * Lo que nunca debe reentrar en un pool recién muestreado: lo ya sonado
+     * en la sesión y lo que ya ocupaba los pools vigentes al reconstruirlos.
      */
-    private suspend fun loadLocalLibrary(): List<SmartItem> {
-        libraryCache?.let { cached ->
-            if (albumUseCases.albumCount() == libraryCacheAlbumCount) return cached
+    private fun baselineExclusions(): Set<String> =
+        sessionPlayedIds + (corePool + explorePool).map { it.track.id }
+
+    /**
+     * Filtra una muestra contra lo ya reproducido y, si queda vacía, pide
+     * otra hasta agotar los reintentos acotados: con muestras de 300 y un
+     * historial de sesión largo es posible que toda la muestra haya sonado
+     * aunque queden temas locales sin reproducir.
+     */
+    private suspend fun sampleFiltered(
+        excludedIds: Set<String>,
+        request: suspend () -> List<TrackWithGenre>
+    ): List<SmartItem> {
+        repeat(MAX_SAMPLE_ATTEMPTS) {
+            val filtered = request()
+                .filter { it.track.id !in excludedIds }
+                .distinctBy { it.track.id }
+                .map { SmartItem(it.track, it.genre) }
+            if (filtered.isNotEmpty()) return filtered
         }
-        val albums = albumUseCases.getLocalAlbums().associateBy { it.id }
-        genreByAlbum = albums.mapValues { it.value.genre }
-        val items = trackUseCases.getAllLocalTracks()
-            .map { SmartItem(it, genreByAlbum[it.albumId]) }
-        libraryCache = items
-        libraryCacheAlbumCount = albums.size
-        return items
+        return emptyList()
     }
 
     private fun replaceSmartPools(core: List<SmartItem>, explore: List<SmartItem>) {
@@ -355,13 +379,15 @@ class SmartRadioEngine @Inject constructor(
      * Exploration fuel: server random songs keep the discovery side alive once
      * the local neighborhood is exhausted.
      */
-    private suspend fun topUpExploreFromServer(force: Boolean) {
+    internal suspend fun topUpExploreFromServer(force: Boolean) {
         if (!force && explorePool.size >= EXPLORE_TOPUP_THRESHOLD) return
         val fresh = fetchWithRetry { trackUseCases.getRandomSongs(size = 30) }
         val existing = (corePool + explorePool).map { it.track.id }.toSet() + sessionPlayedIds
-        explorePool += fresh
-            .filter { it.id !in existing }
-            .map { SmartItem(it, genreByAlbum[it.albumId]) }
+        for (track in fresh) {
+            if (track.id !in existing) {
+                explorePool += SmartItem(track, trackUseCases.getGenreForTrack(track.id))
+            }
+        }
     }
 
     private suspend fun loadTasteProfile(): TasteProfile? {
@@ -508,6 +534,8 @@ class SmartRadioEngine @Inject constructor(
         const val ARTIST_EXPLORE_MAX = 0.5
         const val ARTIST_EXPLORE_RAMP = 0.05   // per picked track
         const val EXPLORE_TOPUP_THRESHOLD = 10
+        const val POOL_SAMPLE_SIZE = 300
+        const val MAX_SAMPLE_ATTEMPTS = 3
         const val MAX_SESSION_PLAYED_IDS = 500
         const val PROFILE_SIZE = 50
         const val PROFILE_TTL_MS = 24L * 60 * 60 * 1000

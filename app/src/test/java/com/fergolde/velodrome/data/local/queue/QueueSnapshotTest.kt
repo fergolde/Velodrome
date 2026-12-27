@@ -46,6 +46,47 @@ class QueueSnapshotTest {
         assertEquals("cov", domain.coverArtId)
     }
 
+    private fun trackDto(id: String) = TrackDto(id = id, title = "Song $id")
+
+    @Test
+    fun `state whose trackId matches the stored index keeps index and position`() {
+        val tracks = listOf(trackDto("t1"), trackDto("t2"), trackDto("t3"))
+        val snapshot = QueueSnapshot(tracks = tracks, currentIndex = 0, positionMs = 0)
+        val state = QueueState(currentIndex = 1, positionMs = 5_000, trackId = "t2")
+
+        assertEquals(1 to 5_000L, resolveRestoredPosition(tracks, state, snapshot))
+    }
+
+    @Test
+    fun `state whose trackId does not match the stored index resolves by searching the list`() {
+        // La app murió entre las dos escrituras: la lista nueva dice índice 0
+        // pero el estado viejo apunta a t3; la posición debe caer en t3, no en t1.
+        val tracks = listOf(trackDto("t1"), trackDto("t2"), trackDto("t3"))
+        val snapshot = QueueSnapshot(tracks = tracks, currentIndex = 0, positionMs = 0)
+        val state = QueueState(currentIndex = 0, positionMs = 5_000, trackId = "t3")
+
+        assertEquals(2 to 5_000L, resolveRestoredPosition(tracks, state, snapshot))
+    }
+
+    @Test
+    fun `unknown trackId in state falls back to index zero and position zero`() {
+        val tracks = listOf(trackDto("t1"), trackDto("t2"))
+        val snapshot = QueueSnapshot(tracks = tracks, currentIndex = 1, positionMs = 9_000)
+        val state = QueueState(currentIndex = 1, positionMs = 5_000, trackId = "gone")
+
+        assertEquals(0 to 0L, resolveRestoredPosition(tracks, state, snapshot))
+    }
+
+    @Test
+    fun `missing state falls back to the index and position stored in the snapshot json`() {
+        // Formato antiguo: solo queue_json, sin queue_state todavía.
+        val tracks = listOf(trackDto("t1"), trackDto("t2"))
+        val snapshot = QueueSnapshot(tracks = tracks, currentIndex = 7, positionMs = 42_000)
+
+        // El índice fuera de rango se recorta contra la lista.
+        assertEquals(1 to 42_000L, resolveRestoredPosition(tracks, null, snapshot))
+    }
+
     @Test
     fun `corrupt json decodes to null instead of crashing restore`() {
         val result = runCatching {

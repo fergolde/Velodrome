@@ -23,7 +23,7 @@ import com.fergolde.velodrome.data.local.entity.TrackEntity
         ScrobbleEntity::class,
         SearchHistoryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class VelodromeDatabase : RoomDatabase() {
@@ -66,6 +66,37 @@ abstract class VelodromeDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_search_history_accountScope_timestamp` " +
                         "ON `search_history` (`accountScope`, `timestamp`)"
+                )
+            }
+        }
+
+        /**
+         * Recrea `albums` con `title` en collation NOCASE (v4).
+         *
+         * SQLite no puede alterar la collation de una columna existente, así
+         * que se recrea la tabla con el DDL exacto que Room genera para
+         * [AlbumEntity] (`title` TEXT NOT NULL COLLATE NOCASE), se copian los
+         * datos y se recrean los named indices. Room valida el schema al
+         * abrir y falla si el DDL difiere.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `albums_new` (`id` TEXT NOT NULL, `artistId` TEXT NOT NULL, " +
+                        "`artistName` TEXT NOT NULL, `title` TEXT NOT NULL COLLATE NOCASE, `year` INTEGER, " +
+                        "`genre` TEXT, `coverUrl` TEXT, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `albums_new` (`id`, `artistId`, `artistName`, `title`, `year`, `genre`, `coverUrl`) " +
+                        "SELECT `id`, `artistId`, `artistName`, `title`, `year`, `genre`, `coverUrl` FROM `albums`"
+                )
+                db.execSQL("DROP TABLE `albums`")
+                db.execSQL("ALTER TABLE `albums_new` RENAME TO `albums`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_albums_title` ON `albums` (`title`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_albums_artistName` ON `albums` (`artistName`)"
                 )
             }
         }

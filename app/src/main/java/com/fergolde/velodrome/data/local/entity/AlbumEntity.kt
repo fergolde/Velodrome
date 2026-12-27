@@ -1,5 +1,6 @@
 package com.fergolde.velodrome.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -16,6 +17,9 @@ data class AlbumEntity(
     val id: String,
     val artistId: String,
     val artistName: String,
+    // La collation NOCASE permite que el índice de title sirva a los
+    // ORDER BY title COLLATE NOCASE de AlbumDao sin reordenar cada página.
+    @ColumnInfo(collate = ColumnInfo.NOCASE)
     val title: String,
     val year: Int?,
     val genre: String?,

@@ -26,9 +26,6 @@ interface ArtistRepository {
      */
     fun getArtistsPaged(): PagingSource<Int, Artist>
 
-    /** Emits when the local artists table changes so paging can refresh. */
-    fun observeArtistsChanged(): Flow<Unit>
-
     suspend fun getArtist(artistId: String): Result<ArtistWithAlbums>
 
     /**
@@ -36,14 +33,6 @@ interface ArtistRepository {
      * El repositorio decide si usar caché o red.
      */
     suspend fun syncArtistsFromServer(): Result<Int>
-
-    /**
-     * Sync with pagination support for resume capability.
-     */
-    suspend fun syncArtistsFromServer(
-        startOffset: Int = 0,
-        onPageProcessed: suspend (newOffset: Int) -> Unit
-    ): Result<Int>
 
     /**
      * Busca artists en la base de datos local por nombre.
