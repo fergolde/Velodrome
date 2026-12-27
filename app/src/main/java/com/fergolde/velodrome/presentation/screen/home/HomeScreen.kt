@@ -300,6 +300,7 @@ fun HomeScreen(
                             onOfflineClick    = { viewModel.playOfflineOnly() },
                             onTop100Click     = { viewModel.playTop100() },
                             onDiscoveryClick  = { viewModel.playDiscovery() },
+                            isLoadingTopTracks = state.isLoadingTopTracks,
                         )
                         Spacer(Modifier.height(36.dp))
                     }
@@ -442,6 +443,7 @@ private fun FeatureCardsRow(
     onOfflineClick:   () -> Unit,
     onTop100Click:    () -> Unit,
     onDiscoveryClick: () -> Unit,
+    isLoadingTopTracks: Boolean = false,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -463,6 +465,7 @@ private fun FeatureCardsRow(
             icon     = Icons.AutoMirrored.Filled.TrendingUp,
             bgColor  = VeloPalette.FeatureTop100,
             onClick  = onTop100Click,
+            isLoading = isLoadingTopTracks,
         )
 
         VeloFeatureCard(
@@ -484,11 +487,12 @@ fun VeloFeatureCard(
     bgColor:  Color,
     onClick:  () -> Unit,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
 ) {
     Surface(
         modifier  = modifier
             .height(100.dp)
-            .clickable(onClick = onClick),
+            .clickable(enabled = !isLoading, onClick = onClick),
         shape     = RoundedCornerShape(18.dp),
         color     = bgColor,
         tonalElevation = 0.dp,
@@ -508,12 +512,22 @@ fun VeloFeatureCard(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(22.dp),
-                )
+                if (isLoading) {
+                    // Spinner en el hueco del icono mientras el Top 100 se
+                    // resuelve; la tarjeta va deshabilitada vía `enabled`.
+                    CircularProgressIndicator(
+                        color = Color.White.copy(alpha = 0.9f),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Column {
                     Text(
                         text = title,

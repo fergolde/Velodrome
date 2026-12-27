@@ -128,8 +128,8 @@ class ArtistDetailViewModelTest {
 
     /**
      * Añadir todo el artista a la cola debe hacerse en una sola llamada con
-     * la lista completa: una llamada por canción copia la playlist,
-     * reconstruye `indexById` y envía un comando al MediaController por tema.
+     * la lista completa: una llamada por canción copia la playlist y envía
+     * un comando al MediaController por tema.
      */
     @Test(timeout = 5_000)
     fun `addToQueue añade toda la lista en una sola llamada`() = runTest {

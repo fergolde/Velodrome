@@ -14,6 +14,12 @@ data class HomeUiState(
     // True until at least one section has loaded.
     val isLoading: Boolean = true,
 
+    // True mientras se resuelve el Top 100 al pulsar su tarjeta: la primera
+    // vez son 51 peticiones y la tarjeta debe dar feedback (y bloquear un
+    // segundo toque). Separado de `isLoading`, que es el esqueleto de la
+    // pantalla y lo apagan cuatro loaders distintos.
+    val isLoadingTopTracks: Boolean = false,
+
     // Recently added albums (RecentlyAdded section)
     val latestAlbums: List<Album> = emptyList(),
 

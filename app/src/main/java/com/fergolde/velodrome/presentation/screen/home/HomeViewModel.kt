@@ -152,15 +152,23 @@ class HomeViewModel @Inject constructor(
      * Plays the Top 100 most played songs.
      */
     fun playTop100() {
+        // Guarda de reentrada: un segundo toque mientras dura el primer
+        // fetch no debe lanzar otra tanda de 51 peticiones.
+        if (_uiState.value.isLoadingTopTracks) return
         viewModelScope.launch {
-            trackUseCases.getTopGlobalTracks(size = 100).onSuccess { tracks ->
-                if (tracks.isNotEmpty()) {
-                    val shuffled = withContext(defaultDispatcher) {
-                        tracks.shuffledWithArtistSpacing()
+            _uiState.update { it.copy(isLoadingTopTracks = true) }
+            try {
+                trackUseCases.getTopGlobalTracks(size = 100).onSuccess { tracks ->
+                    if (tracks.isNotEmpty()) {
+                        val shuffled = withContext(defaultDispatcher) {
+                            tracks.shuffledWithArtistSpacing()
+                        }
+                        playerManager.playNow(shuffled)
+                        playerManager.setLoadMoreCallback { /* no auto-load for static list */ }
                     }
-                    playerManager.playNow(shuffled)
-                    playerManager.setLoadMoreCallback { /* no auto-load for static list */ }
                 }
+            } finally {
+                _uiState.update { it.copy(isLoadingTopTracks = false) }
             }
         }
     }

@@ -148,6 +148,121 @@ class TrackRepositoryImplTest {
         assertEquals(1, result.getOrNull()!!.size)
     }
 
+    private fun topSong(id: String, playCount: Int) = SongDto(
+        id = id, title = "Song $id", album = "Album", albumId = "a1",
+        artist = "Artist", track = 1, duration = 200, size = 5000000L,
+        coverArt = "cov-$id", playCount = playCount
+    )
+
+    private fun stubTopGlobalTracks() {
+        val albumList = AlbumListDto(albums = listOf(
+            AlbumDto(id = "a1", name = "Album 1"),
+            AlbumDto(id = "a2", name = "Album 2")
+        ))
+        coEvery { api.getAlbumList2(type = "frequent", size = 50) } returns
+                SubsonicResponse(SubsonicResponseDto(status = "ok", albumList2 = albumList))
+        coEvery { api.getAlbum("a1") } returns SubsonicResponse(
+            SubsonicResponseDto(status = "ok", album = AlbumDetailDto(id = "a1", songs = listOf(topSong("t1", 30), topSong("t2", 20))))
+        )
+        coEvery { api.getAlbum("a2") } returns SubsonicResponse(
+            SubsonicResponseDto(status = "ok", album = AlbumDetailDto(id = "a2", songs = listOf(topSong("t3", 10))))
+        )
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_cachesWithinTtl() = runTest {
+        stubTopGlobalTracks()
+
+        val first = repository.getTopGlobalTracks(3)
+        val second = repository.getTopGlobalTracks(3)
+
+        assertTrue(first.isSuccess)
+        assertEquals(listOf("t1", "t2", "t3"), first.getOrNull()!!.map { it.id })
+        assertEquals(listOf("t1", "t2", "t3"), second.getOrNull()!!.map { it.id })
+        coVerify(exactly = 1) { api.getAlbumList2(type = "frequent", size = 50) }
+        coVerify(exactly = 1) { api.getAlbum("a1") }
+        coVerify(exactly = 1) { api.getAlbum("a2") }
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_failureIsNotCached() = runTest {
+        coEvery { api.getAlbumList2(type = "frequent", size = 50) } throws RuntimeException("API down")
+
+        val first = repository.getTopGlobalTracks(10)
+        assertTrue(first.isFailure)
+
+        stubTopGlobalTracks()
+        val second = repository.getTopGlobalTracks(10)
+
+        assertTrue(second.isSuccess)
+        assertEquals(3, second.getOrNull()!!.size)
+        coVerify(exactly = 2) { api.getAlbumList2(type = "frequent", size = 50) }
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_emptyResultIsNotCached() = runTest {
+        val emptyListDto = AlbumListDto(albums = emptyList())
+        coEvery { api.getAlbumList2(type = "frequent", size = 50) } returns
+                SubsonicResponse(SubsonicResponseDto(status = "ok", albumList2 = emptyListDto))
+
+        val first = repository.getTopGlobalTracks(10)
+        assertTrue(first.isSuccess)
+        assertTrue(first.getOrNull()!!.isEmpty())
+
+        stubTopGlobalTracks()
+        val second = repository.getTopGlobalTracks(10)
+
+        assertTrue(second.isSuccess)
+        assertEquals(3, second.getOrNull()!!.size)
+        coVerify(exactly = 2) { api.getAlbumList2(type = "frequent", size = 50) }
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_smallerSizeServedFromCache() = runTest {
+        stubTopGlobalTracks()
+
+        val first = repository.getTopGlobalTracks(3)
+        val second = repository.getTopGlobalTracks(1)
+
+        assertEquals(listOf("t1", "t2", "t3"), first.getOrNull()!!.map { it.id })
+        assertEquals(listOf("t1"), second.getOrNull()!!.map { it.id })
+        coVerify(exactly = 1) { api.getAlbumList2(type = "frequent", size = 50) }
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_largerSizeThanCachedRefetches() = runTest {
+        stubTopGlobalTracks()
+
+        val first = repository.getTopGlobalTracks(2)
+        // La lista cacheada tiene 3 tracks: pedir 10 es pedir más que lo
+        // cacheado y debe re-pedir a red (devuelve los 3 que hay).
+        val second = repository.getTopGlobalTracks(10)
+
+        assertEquals(listOf("t1", "t2"), first.getOrNull()!!.map { it.id })
+        assertEquals(listOf("t1", "t2", "t3"), second.getOrNull()!!.map { it.id })
+        coVerify(exactly = 2) { api.getAlbumList2(type = "frequent", size = 50) }
+    }
+
+    @Test(timeout = 10_000)
+    fun getTopGlobalTracks_refetchesAfter24hTtl() = runTest {
+        var fakeNowMs = 1_000_000L
+        val timedRepository = TrackRepositoryImpl(api, trackDao, cacheManager, nowMs = { fakeNowMs })
+        stubTopGlobalTracks()
+
+        timedRepository.getTopGlobalTracks(3)
+        fakeNowMs += 23L * 60 * 60 * 1000
+        timedRepository.getTopGlobalTracks(3)
+        coVerify(exactly = 1) { api.getAlbumList2(type = "frequent", size = 50) }
+
+        fakeNowMs += 2L * 60 * 60 * 1000 // 25h desde el fetch: TTL de 24h caducado
+        val third = timedRepository.getTopGlobalTracks(3)
+
+        assertTrue(third.isSuccess)
+        assertEquals(3, third.getOrNull()!!.size)
+        coVerify(exactly = 2) { api.getAlbumList2(type = "frequent", size = 50) }
+        coVerify(exactly = 2) { api.getAlbum("a1") }
+    }
+
     @Test
     fun getTracksForAlbumIds_returnsMappedTracks() = runTest {
         val entity = TrackEntity(id = "t1", albumId = "a1", artistName = "A", albumName = "B", title = "T", durationSec = 180, trackNumber = 1, coverArtId = null)

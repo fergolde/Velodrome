@@ -10,6 +10,7 @@ import com.fergolde.velodrome.domain.usecase.TrackUseCases
 import com.fergolde.velodrome.presentation.audio.SmartRadioEngine
 import com.fergolde.velodrome.presentation.player.PlayerManager
 import io.mockk.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -133,6 +134,74 @@ class HomeViewModelTest {
         advanceUntilIdle()
 
         verify(exactly = 0) { playerManager.playNow(any<List<Track>>()) }
+    }
+
+    @Test(timeout = 10_000)
+    fun playTop100_setsLoadingFlagWhileFetchingAndClearsAfterSuccess() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { trackUseCases.getTopGlobalTracks(100) } coAnswers {
+            gate.await()
+            Result.success(listOf(sampleTrack))
+        }
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.playTop100()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isLoadingTopTracks)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isLoadingTopTracks)
+        verify(exactly = 1) { playerManager.playNow(listOf(sampleTrack)) }
+    }
+
+    @Test(timeout = 10_000)
+    fun playTop100_clearsLoadingFlagAfterFailure() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { trackUseCases.getTopGlobalTracks(100) } coAnswers {
+            gate.await()
+            Result.failure<List<Track>>(RuntimeException("API down"))
+        }
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.playTop100()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isLoadingTopTracks)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isLoadingTopTracks)
+        verify(exactly = 0) { playerManager.playNow(any<List<Track>>()) }
+    }
+
+    @Test(timeout = 10_000)
+    fun playTop100_secondTapWhileLoadingDoesNotRefetch() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        coEvery { trackUseCases.getTopGlobalTracks(100) } coAnswers {
+            gate.await()
+            Result.success(listOf(sampleTrack))
+        }
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.playTop100()
+        advanceUntilIdle()
+        vm.playTop100()
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { trackUseCases.getTopGlobalTracks(100) }
+        verify(exactly = 1) { playerManager.playNow(any<List<Track>>()) }
+        assertFalse(vm.uiState.value.isLoadingTopTracks)
     }
 
     @Test
