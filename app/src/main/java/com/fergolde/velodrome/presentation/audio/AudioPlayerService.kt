@@ -96,6 +96,7 @@ class AudioPlayerService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var bitmapLoader: NavidromeBitmapLoader? = null
     private val precacheJobs = ConcurrentHashMap<String, Job>()
 
     // Track currently being played (used to scrobble the previous track on transition)
@@ -131,11 +132,13 @@ class AudioPlayerService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val loader = NavidromeBitmapLoader(this)
+        bitmapLoader = loader
         mediaSession = MediaSession.Builder(this, exoPlayer!!)
             .setSessionActivity(pendingIntent)
             .setId(SESSION_ID)
             .setCallback(sessionCallback)
-            .setBitmapLoader(NavidromeBitmapLoader(this))
+            .setBitmapLoader(loader)
             .build()
 
         restoreQueueForExternalControl()
@@ -358,6 +361,7 @@ class AudioPlayerService : MediaSessionService() {
         }
         exoPlayer = null
         cancelStalePrecacheJobs(keepTrackId = null)
+        bitmapLoader?.release()
         serviceJob.cancel()
         equalizerEngine?.release()
         equalizerEngine = null
