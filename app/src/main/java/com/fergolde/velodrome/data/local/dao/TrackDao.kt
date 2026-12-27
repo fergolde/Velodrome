@@ -15,6 +15,15 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getTrackById(id: String): TrackEntity?
 
+    /**
+     * Tracks por ids con parámetros bound (punto 11): base de
+     * `getOfflineTracks`, que parte de los ids cacheados en vez de cargar
+     * toda la tabla. El llamante trocea la lista para no superar el límite
+     * de parámetros de SQLite (S5); el orden del resultado no está garantizado.
+     */
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun getTracksByIds(ids: List<String>): List<TrackEntity>
+
     @Query(
         "SELECT albums.genre FROM tracks " +
             "INNER JOIN albums ON tracks.albumId = albums.id " +

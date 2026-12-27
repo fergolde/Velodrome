@@ -109,24 +109,100 @@ class TrackRepositoryImplTest {
         assertEquals(1, result.getOrNull()!!.size)
     }
 
-    @Test
+    private fun offlineEntity(id: String) = TrackEntity(
+        id = id, albumId = "a1", artistName = "A", albumName = "B", title = "T-$id",
+        durationSec = 180, trackNumber = 1, coverArtId = null, sizeBytes = 5000000L
+    )
+
+    @Test(timeout = 10_000)
     fun getOfflineTracks_returnsCached() = runTest {
-        val entity = TrackEntity(id = "t1", albumId = "a1", artistName = "A", albumName = "B", title = "T", durationSec = 180, trackNumber = 1, coverArtId = null, sizeBytes = 5000000)
-        coEvery { trackDao.getAllTracksOnce() } returns listOf(entity)
+        // Punto 11: se parte de los ids cacheados, no de toda la tabla tracks.
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns listOf("t1")
+        coEvery { trackDao.getTracksByIds(listOf("t1")) } returns listOf(offlineEntity("t1"))
         every { cacheManager.isTrackFullyCached("t1", 5000000L) } returns true
 
         val result = repository.getOfflineTracks()
-        assertEquals(1, result.size)
+
+        assertEquals(setOf("t1"), result.map { it.id }.toSet())
+        coVerify(exactly = 0) { trackDao.getAllTracksOnce() }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun getOfflineTracks_excludesUncached() = runTest {
-        val entity = TrackEntity(id = "t1", albumId = "a1", artistName = "A", albumName = "B", title = "T", durationSec = 180, trackNumber = 1, coverArtId = null, sizeBytes = 5000000)
-        coEvery { trackDao.getAllTracksOnce() } returns listOf(entity)
+        // La clave existe (descarga parcial): la completitud se sigue
+        // verificando con isTrackFullyCached y manda sobre la clave.
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns listOf("t1")
+        coEvery { trackDao.getTracksByIds(listOf("t1")) } returns listOf(offlineEntity("t1"))
         every { cacheManager.isTrackFullyCached("t1", 5000000L) } returns false
 
         val result = repository.getOfflineTracks()
+
         assertTrue(result.isEmpty())
+        coVerify(exactly = 0) { trackDao.getAllTracksOnce() }
+    }
+
+    @Test(timeout = 10_000)
+    fun getOfflineTracks_noCachedIds_returnsEmptyWithoutDao() = runTest {
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns emptyList()
+
+        val result = repository.getOfflineTracks()
+
+        assertTrue(result.isEmpty())
+        coVerify(exactly = 0) { trackDao.getAllTracksOnce() }
+        coVerify(exactly = 0) { trackDao.getTracksByIds(any()) }
+    }
+
+    @Test(timeout = 10_000)
+    fun getOfflineTracks_cachedIdAbsentFromRoom_isExcluded() = runTest {
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns listOf("t1", "t-missing")
+        coEvery { trackDao.getTracksByIds(any()) } returns listOf(offlineEntity("t1"))
+        every { cacheManager.isTrackFullyCached("t1", 5000000L) } returns true
+
+        val result = repository.getOfflineTracks()
+
+        // Sin fila en Room no hay metadatos que devolver, aunque haya audio.
+        // Se compara por ids, sin depender del orden del IN (punto 11).
+        assertEquals(setOf("t1"), result.map { it.id }.toSet())
+    }
+
+    @Test(timeout = 10_000)
+    fun getOfflineTracks_moreThan500Ids_queriesInBoundedChunks() = runTest {
+        val ids = (1..501).map { "t$it" }
+        val capturedChunks = mutableListOf<List<String>>()
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns ids
+        coEvery { trackDao.getTracksByIds(any()) } answers {
+            val chunk: List<String> = firstArg()
+            capturedChunks.add(chunk)
+            chunk.map { offlineEntity(it) }
+        }
+        every { cacheManager.isTrackFullyCached(any(), any()) } returns true
+
+        val result = repository.getOfflineTracks()
+
+        assertEquals(ids.toSet(), result.map { it.id }.toSet())
+        assertEquals(2, capturedChunks.size)
+        assertTrue(capturedChunks.all { it.size <= 500 })
+        assertEquals(ids.toSet(), capturedChunks.flatten().toSet())
+        coVerify(exactly = 0) { trackDao.getAllTracksOnce() }
+    }
+
+    @Test(timeout = 10_000)
+    fun getOfflineTracks_otherAccountScopeIds_neverReachDao() = runTest {
+        // El filtrado por scope lo hace CacheManager vía la factoría (fijado
+        // en NavidromeCacheKeyFactoryTest): aquí solo llega «t1».
+        val captured = mutableListOf<List<String>>()
+        every { cacheManager.cachedTrackIdsForCurrentAccount() } returns listOf("t1")
+        coEvery { trackDao.getTracksByIds(any()) } answers {
+            val chunk: List<String> = firstArg()
+            captured.add(chunk)
+            chunk.map { offlineEntity(it) }
+        }
+        every { cacheManager.isTrackFullyCached(any(), any()) } returns true
+
+        val result = repository.getOfflineTracks()
+
+        assertEquals(setOf("t1"), result.map { it.id }.toSet())
+        assertEquals(listOf(setOf("t1")), captured.map { it.toSet() })
     }
 
     @Test

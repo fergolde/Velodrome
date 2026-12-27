@@ -173,11 +173,23 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
         return trackDao.getTracksForAlbumIds(albumIds).map { it.toDomain() }
     }
 
+    /**
+     * Tracks disponibles offline (punto 11): se parte de los ids con audio
+     * en la caché de la cuenta activa, no de toda la tabla de tracks. Sin
+     * ids cacheados se retorna vacío sin tocar Room; con ids, solo se leen
+     * esas filas (troceadas, S5) y la completitud se verifica después,
+     * porque la clave en disco también cubre descargas parciales. El llamante
+     * mezcla el resultado, así que el orden no importa y no se ordena.
+     */
     @OptIn(UnstableApi::class)
     override suspend fun getOfflineTracks(): List<Track> = withContext(Dispatchers.IO) {
-        val allLocalTracks = trackDao.getAllTracksOnce()
+        val cachedTrackIds = cacheManager.cachedTrackIdsForCurrentAccount()
+        if (cachedTrackIds.isEmpty()) return@withContext emptyList()
 
-        allLocalTracks.filter { track ->
+        val localTracks = cachedTrackIds.chunked(OFFLINE_TRACKS_CHUNK_SIZE)
+            .flatMap { chunk -> trackDao.getTracksByIds(chunk) }
+
+        localTracks.filter { track ->
             cacheManager.isTrackFullyCached(track.id, track.sizeBytes)
         }.map { it.toDomain() }
     }
@@ -238,6 +250,9 @@ internal const val TOP_GLOBAL_TRACKS_TTL_MS: Long = 24L * 60 * 60 * 1000
 
 /** Tamaño máximo de chunk al podar tracks: bound y muy por debajo del límite de parámetros de SQLite (S5). */
 internal const val TRACK_PRUNE_CHUNK_SIZE = 500
+
+/** Tamaño máximo de chunk al leer tracks offline por ids cacheados: parámetros bound, por debajo del límite de SQLite (S5, punto 11). */
+internal const val OFFLINE_TRACKS_CHUNK_SIZE = 500
 
 /**
  * Tracks locales del álbum que el servidor ya no devuelve (S2): la
