@@ -12,6 +12,7 @@ import com.fergolde.velodrome.data.remote.requireOk
 import com.fergolde.velodrome.data.remote.runCatchingWithCancellation
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.repository.TrackRepository
+import com.fergolde.velodrome.domain.repository.TrackWithGenre
 import com.fergolde.velodrome.util.CacheManager
 import com.fergolde.velodrome.util.evictCachedAudioBestEffort
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +168,24 @@ class TrackRepositoryImpl @OptIn(UnstableApi::class)
 
     override suspend fun getGenreForTrack(trackId: String): String? =
         trackDao.findGenreByTrackId(trackId)
+
+    override suspend fun getLocalTrackById(trackId: String): Track? =
+        trackDao.getTrackById(trackId)?.toDomain()
+
+    // Las muestras de la radio inteligente (punto 12) se resuelven en SQL con
+    // LEFT JOIN: el género ya viene en la fila y los temas sin álbum llegan
+    // con género nulo. La cancelación se propaga sola al no mediar runCatching.
+    override suspend fun sampleSongCore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleSongCore(seedTrackId, artistName, genre, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleSongExplore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleSongExplore(seedTrackId, artistName, genre, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleArtistCore(artistName, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
+
+    override suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenre> =
+        trackDao.sampleArtistExplore(artistName, limit).map { TrackWithGenre(it.track.toDomain(), it.genre) }
 
     override suspend fun getTracksForAlbumIds(albumIds: List<String>): List<Track> {
         if (albumIds.isEmpty()) return emptyList()

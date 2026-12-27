@@ -5,6 +5,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.Query
 import com.fergolde.velodrome.data.local.entity.TrackEntity
+import com.fergolde.velodrome.data.local.entity.TrackWithGenreEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -47,6 +48,55 @@ interface TrackDao {
 
     @Query("SELECT COUNT(*) FROM tracks")
     suspend fun getTrackCount(): Int
+
+    /**
+     * Muestra acotada del núcleo de la radio por canción (punto 12): mismo
+     * género que la semilla o mismo artista, sin la propia semilla. LEFT
+     * JOIN para no perder temas sin fila de álbum; el género viaja en la
+     * misma consulta. Todos los parámetros van bound, incluido el límite.
+     */
+    @Query(
+        "SELECT tracks.*, albums.genre AS genre " +
+            "FROM tracks LEFT JOIN albums ON albums.id = tracks.albumId " +
+            "WHERE tracks.id != :seedId " +
+            "AND ((:genre IS NOT NULL AND albums.genre = :genre) OR tracks.artistName = :artistName) " +
+            "ORDER BY RANDOM() LIMIT :limit"
+    )
+    suspend fun sampleSongCore(seedId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenreEntity>
+
+    /**
+     * Muestra acotada de exploración de la radio por canción (punto 12):
+     * fuera la semilla, fuera el artista de la semilla y fuera su género.
+     * `:genre IS NULL OR albums.genre IS NOT :genre` conserva las filas con
+     * género NULL, que un `!= :genre` habría eliminado en silencio.
+     */
+    @Query(
+        "SELECT tracks.*, albums.genre AS genre " +
+            "FROM tracks LEFT JOIN albums ON albums.id = tracks.albumId " +
+            "WHERE tracks.id != :seedId " +
+            "AND tracks.artistName != :artistName " +
+            "AND (:genre IS NULL OR albums.genre IS NOT :genre) " +
+            "ORDER BY RANDOM() LIMIT :limit"
+    )
+    suspend fun sampleSongExplore(seedId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenreEntity>
+
+    /** Muestra acotada del núcleo de la radio por artista (punto 12). */
+    @Query(
+        "SELECT tracks.*, albums.genre AS genre " +
+            "FROM tracks LEFT JOIN albums ON albums.id = tracks.albumId " +
+            "WHERE tracks.artistName = :artistName " +
+            "ORDER BY RANDOM() LIMIT :limit"
+    )
+    suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenreEntity>
+
+    /** Muestra acotada de exploración de la radio por artista (punto 12). */
+    @Query(
+        "SELECT tracks.*, albums.genre AS genre " +
+            "FROM tracks LEFT JOIN albums ON albums.id = tracks.albumId " +
+            "WHERE tracks.artistName != :artistName " +
+            "ORDER BY RANDOM() LIMIT :limit"
+    )
+    suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenreEntity>
 
     @Query("SELECT * FROM tracks WHERE albumId IN (:albumIds) ORDER BY trackNumber ASC")
     suspend fun getTracksForAlbumIds(albumIds: List<String>): List<TrackEntity>

@@ -2,6 +2,7 @@ package com.fergolde.velodrome.data.repository
 
 import com.fergolde.velodrome.data.local.dao.TrackDao
 import com.fergolde.velodrome.data.local.entity.TrackEntity
+import com.fergolde.velodrome.data.local.entity.TrackWithGenreEntity
 import com.fergolde.velodrome.data.local.mapper.toDomain
 import com.fergolde.velodrome.data.remote.NavidromeApi
 import com.fergolde.velodrome.data.remote.dto.*
@@ -381,5 +382,61 @@ class TrackRepositoryImplTest {
         coEvery { trackDao.findGenreByTrackId("t1") } returns "Rock"
 
         assertEquals("Rock", repository.getGenreForTrack("t1"))
+    }
+
+    @Test(timeout = 10_000)
+    fun getLocalTrackById_mapsEntityAndNullWhenMissing() = runTest {
+        coEvery { trackDao.getTrackById("t1") } returns offlineEntity("t1")
+        coEvery { trackDao.getTrackById("missing") } returns null
+
+        assertEquals("t1", repository.getLocalTrackById("t1")?.id)
+        assertEquals(null, repository.getLocalTrackById("missing"))
+    }
+
+    @Test(timeout = 10_000)
+    fun sampleSongCore_delegatesAndMapsGenre() = runTest {
+        // El género nulo viaja tal cual (LEFT JOIN sin fila de álbum): el
+        // tema no desaparece de la muestra si su álbum no está en Room.
+        coEvery { trackDao.sampleSongCore("seed", "SeedArtist", "Rock", 300) } returns listOf(
+            TrackWithGenreEntity(offlineEntity("c1"), "Rock"),
+            TrackWithGenreEntity(offlineEntity("c2"), null)
+        )
+
+        val result = repository.sampleSongCore("seed", "SeedArtist", "Rock", 300)
+
+        assertEquals(listOf("c1", "c2"), result.map { it.track.id })
+        assertEquals(listOf("Rock", null), result.map { it.genre })
+        coVerify(exactly = 1) { trackDao.sampleSongCore("seed", "SeedArtist", "Rock", 300) }
+    }
+
+    @Test(timeout = 10_000)
+    fun sampleSongExplore_delegatesWithNullGenre() = runTest {
+        coEvery { trackDao.sampleSongExplore("seed", "SeedArtist", null, 300) } returns listOf(
+            TrackWithGenreEntity(offlineEntity("e1"), null)
+        )
+
+        val result = repository.sampleSongExplore("seed", "SeedArtist", null, 300)
+
+        assertEquals(listOf("e1"), result.map { it.track.id })
+        assertEquals(listOf(null), result.map { it.genre })
+        coVerify(exactly = 1) { trackDao.sampleSongExplore("seed", "SeedArtist", null, 300) }
+    }
+
+    @Test(timeout = 10_000)
+    fun sampleArtistCoreAndExplore_delegateAndMap() = runTest {
+        coEvery { trackDao.sampleArtistCore("TheArtist", 300) } returns listOf(
+            TrackWithGenreEntity(offlineEntity("a1"), "Rock")
+        )
+        coEvery { trackDao.sampleArtistExplore("TheArtist", 300) } returns listOf(
+            TrackWithGenreEntity(offlineEntity("b1"), null)
+        )
+
+        val core = repository.sampleArtistCore("TheArtist", 300)
+        val explore = repository.sampleArtistExplore("TheArtist", 300)
+
+        assertEquals("Rock", core.first().genre)
+        assertEquals(null, explore.first().genre)
+        coVerify(exactly = 1) { trackDao.sampleArtistCore("TheArtist", 300) }
+        coVerify(exactly = 1) { trackDao.sampleArtistExplore("TheArtist", 300) }
     }
 }

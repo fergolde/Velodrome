@@ -2,6 +2,7 @@ package com.fergolde.velodrome.domain.usecase
 
 import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.repository.TrackRepository
+import com.fergolde.velodrome.domain.repository.TrackWithGenre
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 
@@ -101,6 +102,33 @@ class GetAllLocalTracksUseCase @Inject constructor(
     private val repository: TrackRepository
 ) {
     suspend operator fun invoke(): List<Track> = repository.getAllLocalTracks()
+
+    /**
+     * Tema local por id para resolver la semilla de la radio por canción.
+     * Devuelve nulo si el tema no está en Room, sin tocar la red.
+     */
+    suspend fun getLocalTrackById(trackId: String): Track? = repository.getLocalTrackById(trackId)
+
+    /** Género del álbum de un tema, resuelto en local (nulo si no consta). */
+    suspend fun getGenreForTrack(trackId: String): String? = repository.getGenreForTrack(trackId)
+
+    /**
+     * Muestras acotadas de la radio inteligente (punto 12): sustituyen a la
+     * instantánea completa de la biblioteca. Cuelgan de este caso de uso
+     * local para no alterar la firma del agregador [TrackUseCases], que
+     * también se construye a mano en tests ajenos a esta superficie.
+     */
+    suspend fun sampleSongCore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        repository.sampleSongCore(seedTrackId, artistName, genre, limit)
+
+    suspend fun sampleSongExplore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        repository.sampleSongExplore(seedTrackId, artistName, genre, limit)
+
+    suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenre> =
+        repository.sampleArtistCore(artistName, limit)
+
+    suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenre> =
+        repository.sampleArtistExplore(artistName, limit)
 }
 
 /**
@@ -133,4 +161,17 @@ class TrackUseCases @Inject constructor(
     val getAllLocalTracks: GetAllLocalTracksUseCase,
     val getTracksForAlbumIds: GetTracksForAlbumIdsUseCase,
     val gatherArtistTracks: GatherArtistTracksUseCase
-)
+) {
+    // Delegados del muestreo acotado y de la resolución local de temas: sin
+    // estado propio, solo reenvían a [getAllLocalTracks] (ver su KDoc).
+    suspend fun getLocalTrackById(trackId: String): Track? = getAllLocalTracks.getLocalTrackById(trackId)
+    suspend fun getGenreForTrack(trackId: String): String? = getAllLocalTracks.getGenreForTrack(trackId)
+    suspend fun sampleSongCore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        getAllLocalTracks.sampleSongCore(seedTrackId, artistName, genre, limit)
+    suspend fun sampleSongExplore(seedTrackId: String, artistName: String, genre: String?, limit: Int): List<TrackWithGenre> =
+        getAllLocalTracks.sampleSongExplore(seedTrackId, artistName, genre, limit)
+    suspend fun sampleArtistCore(artistName: String, limit: Int): List<TrackWithGenre> =
+        getAllLocalTracks.sampleArtistCore(artistName, limit)
+    suspend fun sampleArtistExplore(artistName: String, limit: Int): List<TrackWithGenre> =
+        getAllLocalTracks.sampleArtistExplore(artistName, limit)
+}
