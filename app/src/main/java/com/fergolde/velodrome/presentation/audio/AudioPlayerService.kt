@@ -36,14 +36,16 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import java.io.InterruptedIOException
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -97,7 +99,7 @@ class AudioPlayerService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var bitmapLoader: NavidromeBitmapLoader? = null
-    private val precacheJobs = ConcurrentHashMap<String, Job>()
+    private val precacheRegistry = PrecacheRegistry()
 
     // Track currently being played (used to scrobble the previous track on transition)
     private var currentTrackId: String? = null
@@ -360,7 +362,7 @@ class AudioPlayerService : MediaSessionService() {
             mediaSession = null
         }
         exoPlayer = null
-        cancelStalePrecacheJobs(keepTrackId = null)
+        precacheRegistry.cancelAll()
         bitmapLoader?.release()
         serviceJob.cancel()
         equalizerEngine?.release()
@@ -400,6 +402,14 @@ class AudioPlayerService : MediaSessionService() {
             precacheNextTrack()
         }
 
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            precacheNextTrack()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            precacheNextTrack()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_READY -> {
@@ -428,32 +438,35 @@ class AudioPlayerService : MediaSessionService() {
         }
     }
 
-    private fun cancelStalePrecacheJobs(keepTrackId: String?) {
-        val iterator = precacheJobs.entries.iterator()
-        while (iterator.hasNext()) {
-            val (trackId, job) = iterator.next()
-            if (trackId != keepTrackId) {
-                job.cancel()
-                iterator.remove()
-            }
-        }
-    }
-
     private fun precacheNextTrack() {
         val player = exoPlayer ?: return
-        val nextIndex = player.currentMediaItemIndex + 1
-        if (nextIndex !in 0 until player.mediaItemCount) return
+        // Con shuffle el siguiente tema no es currentIndex + 1: manda
+        // nextMediaItemIndex de Media3. Sin siguiente (INDEX_UNSET o fuera de
+        // rango) no queda nada que precachear: se cancela todo lo en curso.
+        val nextIndex = precacheTargetIndex(
+            player.currentMediaItemIndex,
+            player.nextMediaItemIndex,
+            player.mediaItemCount
+        )
+        if (nextIndex == null) {
+            precacheRegistry.cancelAll()
+            return
+        }
 
         val mediaItem = player.getMediaItemAt(nextIndex)
         val uri = mediaItem.localConfiguration?.uri ?: return
         val trackId = mediaItem.mediaId
 
         // Cancel any precache that is no longer for the upcoming track.
-        cancelStalePrecacheJobs(keepTrackId = trackId)
+        precacheRegistry.retainOnly(trackId)
 
-        if (precacheJobs[trackId]?.isActive == true) return
+        if (precacheRegistry.isActive(trackId)) return
 
-        val job = serviceScope.launch {
+        // Registro síncrono: el job nace LAZY y se registra antes de arrancar,
+        // para que el dedupe por isActive sea fiable y un job rapidísimo no
+        // ejecute su finally antes de estar registrado.
+        lateinit var handle: PrecacheRegistry.Handle
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
             try {
                 // Skip tracks that are already fully cached: CacheWriter would
                 // resolve spans and download nothing, pure churn per event.
@@ -471,11 +484,31 @@ class AudioPlayerService : MediaSessionService() {
                             null,
                             null
                         )
+                        // Un writer por intento: el hook apunta al writer de
+                        // ESTE intento, así cancelarlo sí detiene su cache().
+                        // writer.cancel() no cierra el data source: activa una
+                        // bandera que cache() revisa entre lecturas y entonces
+                        // lanza InterruptedIOException (una lectura de red ya
+                        // bloqueada puede tardar en volver).
+                        precacheRegistry.updateCancelLoad(handle) { writer.cancel() }
+                        currentCoroutineContext().ensureActive()
                         writer.cache()
                         return@launch
                     } catch (error: CancellationException) {
                         throw error
+                    } catch (error: InterruptedIOException) {
+                        // Salida normal de un precache cancelado: job.cancel()
+                        // ya corrió antes que writer.cancel(), así que
+                        // ensureActive() lo convierte en CancellationException
+                        // y nunca llega al Log.w de abajo ni reintenta.
+                        currentCoroutineContext().ensureActive()
+                        if (attempt == PRECACHE_ATTEMPTS - 1) {
+                            throw error
+                        }
+                        delay((PRECACHE_RETRY_DELAY_MS * (attempt + 1)).milliseconds)
                     } catch (error: Exception) {
+                        // Si el job se canceló mientras tanto, no reintentar.
+                        currentCoroutineContext().ensureActive()
                         if (attempt == PRECACHE_ATTEMPTS - 1) {
                             throw error
                         }
@@ -490,10 +523,11 @@ class AudioPlayerService : MediaSessionService() {
                     "Precache failed track=$trackId: ${LogSanitizer.sanitizeForLog(error)}"
                 )
             } finally {
-                precacheJobs.remove(trackId)
+                precacheRegistry.removeIfSame(handle)
             }
         }
-        precacheJobs[trackId] = job
+        handle = precacheRegistry.register(trackId, job)
+        job.start()
     }
 
     /**
