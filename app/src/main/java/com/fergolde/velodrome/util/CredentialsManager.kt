@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.fergolde.velodrome.data.remote.NavidromeApi
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.HexFormat
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,6 +37,10 @@ class CredentialsManager @Inject constructor(
     private var cachedPassword: String? = null
     private var cachedServerUrl: String? = null
     private var credentialsLoaded = false
+
+    // Scope de cuenta memoizado: depende solo de username/serverUrl, que ya
+    // están cacheados y solo cambian tras invalidateAuth().
+    private var cachedAccountScope: String? = null
 
     // In-memory credentials used during login ping; never persisted.
     private var tempUsername: String? = null
@@ -80,7 +85,9 @@ class CredentialsManager @Inject constructor(
         return Triple(username, token, salt)
     }
 
+    @Synchronized
     fun invalidateAuth() {
+        cachedAccountScope = null
         cachedToken = null
         cachedSalt = null
         lastAuthTimestamp = 0
@@ -166,13 +173,20 @@ class CredentialsManager @Inject constructor(
      * in cache keys and filenames without leaking either. Returns
      * [NO_ACCOUNT_SCOPE] when nothing is configured yet, which keeps pre-login
      * requests from colliding with a real account's scope.
+     *
+     * Memoizado: el SHA-256 solo se recalcula tras [invalidateAuth], que es
+     * el único punto de reset y al que llegan todas las mutaciones de
+     * credenciales (save/clear/temporales y el 401 de AuthInterceptor).
      */
-    fun getAccountScope(): String {
+    @Synchronized
+    fun getAccountScope(): String = cachedAccountScope ?: computeAccountScope().also { cachedAccountScope = it }
+
+    private fun computeAccountScope(): String {
         val username = getUsername() ?: return NO_ACCOUNT_SCOPE
         val serverUrl = getServerUrl() ?: return NO_ACCOUNT_SCOPE
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$serverUrl|$username".toByteArray(Charsets.UTF_8))
-        return digest.take(SCOPE_HASH_BYTES).joinToString("") { "%02x".format(it) }
+        return HexFormat.of().formatHex(digest, 0, SCOPE_HASH_BYTES)
     }
 
     // -------------------------
