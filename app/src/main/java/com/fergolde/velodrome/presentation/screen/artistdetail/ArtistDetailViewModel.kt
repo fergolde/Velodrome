@@ -17,8 +17,6 @@ import com.fergolde.velodrome.presentation.player.PlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +24,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import kotlin.random.Random
 
@@ -282,22 +277,8 @@ class ArtistDetailViewModel @Inject constructor(
 
     // Lógica para obtener todas las canciones de los álbumes visibles:
     // reproducir respeta el filtro por año y el orden que el usuario ve.
-    private suspend fun gatherAllArtistTracks(): List<Track> = supervisorScope {
-        val albums = _uiState.value.albums
-        val albumIds = albums.map { it.id }
-        if (albumIds.isEmpty()) return@supervisorScope emptyList()
-
-        // 1. Sincronizar todos los álbumes en paralelo con fan-out acotado
-        val semaphore = Semaphore(5)
-        albums.map { album ->
-            async {
-                semaphore.withPermit { trackUseCases.syncTracksForAlbum(album.id) }
-            }
-        }.awaitAll()
-
-        // 2. Obtener las canciones de la DB local en una sola query IN
-        trackUseCases.getTracksForAlbumIds(albumIds)
-    }
+    private suspend fun gatherAllArtistTracks(): List<Track> =
+        trackUseCases.gatherArtistTracks(_uiState.value.albums)
 
     /** Smart artist radio: dense on this artist, opening toward taste affinities. */
     fun startArtistRadio() {

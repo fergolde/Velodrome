@@ -131,5 +131,6 @@ class TrackUseCases @Inject constructor(
     val getOfflineTracks: GetOfflineTracksUseCase,
     val getTopGlobalTracks: GetTopGlobalTracksUseCase,
     val getAllLocalTracks: GetAllLocalTracksUseCase,
-    val getTracksForAlbumIds: GetTracksForAlbumIdsUseCase
+    val getTracksForAlbumIds: GetTracksForAlbumIdsUseCase,
+    val gatherArtistTracks: GatherArtistTracksUseCase
 )

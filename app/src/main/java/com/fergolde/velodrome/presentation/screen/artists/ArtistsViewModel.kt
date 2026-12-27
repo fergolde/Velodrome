@@ -17,8 +17,6 @@ import com.fergolde.velodrome.presentation.player.PlayerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,9 +28,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -137,19 +132,8 @@ class ArtistsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun gatherTracksForArtist(artist: Artist): List<Track> = supervisorScope {
-        val artistWithAlbums = artistUseCases.getArtist(artist.id).getOrNull() ?: return@supervisorScope emptyList()
-        val albums = artistWithAlbums.albums
-        val albumIds = albums.map { it.id }
-        if (albumIds.isEmpty()) return@supervisorScope emptyList()
-
-        val semaphore = Semaphore(5)
-        albums.map { album ->
-            async {
-                semaphore.withPermit { trackUseCases.syncTracksForAlbum(album.id) }
-            }
-        }.awaitAll()
-
-        trackUseCases.getTracksForAlbumIds(albumIds)
+    private suspend fun gatherTracksForArtist(artist: Artist): List<Track> {
+        val artistWithAlbums = artistUseCases.getArtist(artist.id).getOrNull() ?: return emptyList()
+        return trackUseCases.gatherArtistTracks(artistWithAlbums.albums)
     }
 }

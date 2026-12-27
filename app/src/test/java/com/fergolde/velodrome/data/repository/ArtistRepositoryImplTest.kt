@@ -117,6 +117,19 @@ class ArtistRepositoryImplTest {
     }
 
     @Test
+    fun getArtist_mapeaSongCountDesdeElDto() = runTest {
+        val albumDto = AlbumDto(id = "a1", name = "Album", artist = "Artist", artistId = "1", year = 2020, songCount = 12)
+        val detailDto = ArtistDetailDto(id = "1", name = "Artist", albumCount = 1, coverArt = null, albums = listOf(albumDto))
+        val dto = SubsonicResponseDto(status = "ok", artist = detailDto)
+        coEvery { api.getArtist("1") } returns SubsonicResponse(dto)
+
+        val result = repository.getArtist("1")
+
+        assertTrue(result.isSuccess)
+        assertEquals(12, result.getOrNull()?.albums?.single()?.songCount)
+    }
+
+    @Test
     fun getArtist_notFound() = runTest {
         coEvery { api.getArtist("bad") } throws RuntimeException("not found")
         assertTrue(repository.getArtist("bad").isFailure)

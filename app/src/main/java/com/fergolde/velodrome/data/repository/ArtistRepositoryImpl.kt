@@ -96,7 +96,8 @@ class ArtistRepositoryImpl @Inject constructor(
             title = dto.title ?: dto.name ?: "",
             year = dto.year,
             genre = dto.genre,
-            coverUrl = dto.coverArt
+            coverUrl = dto.coverArt,
+            songCount = dto.songCount
         )
     }
 

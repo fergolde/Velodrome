@@ -8,6 +8,7 @@ import com.fergolde.velodrome.domain.model.Track
 import com.fergolde.velodrome.domain.usecase.ArtistUseCases
 import com.fergolde.velodrome.domain.repository.DEFAULT_ARTIST_ALBUM_SORT_ORDER
 import com.fergolde.velodrome.domain.repository.SettingsRepository
+import com.fergolde.velodrome.domain.usecase.GatherArtistTracksUseCase
 import com.fergolde.velodrome.domain.usecase.GetArtistUseCase
 import com.fergolde.velodrome.domain.usecase.GetTracksForAlbumIdsUseCase
 import com.fergolde.velodrome.domain.usecase.ObserveTracksByAlbumUseCase
@@ -50,6 +51,7 @@ class ArtistDetailViewModelTest {
     private val syncTracksForAlbumUseCase: SyncTracksForAlbumUseCase = mockk()
     private val observeTracksByAlbumUseCase: ObserveTracksByAlbumUseCase = mockk()
     private val getTracksForAlbumIdsUseCase: GetTracksForAlbumIdsUseCase = mockk(relaxed = true)
+    private val gatherArtistTracksUseCase: GatherArtistTracksUseCase = mockk(relaxed = true)
     private val playerManager: PlayerManager = mockk(relaxed = true)
     private val smartRadioEngine: SmartRadioEngine = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
@@ -69,7 +71,8 @@ class ArtistDetailViewModelTest {
         getOfflineTracks = mockk(),
         getTopGlobalTracks = mockk(),
         getAllLocalTracks = mockk(),
-        getTracksForAlbumIds = getTracksForAlbumIdsUseCase
+        getTracksForAlbumIds = getTracksForAlbumIdsUseCase,
+        gatherArtistTracks = gatherArtistTracksUseCase
     )
 
     @Before
@@ -98,7 +101,7 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `playAll clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.playAll()
@@ -108,7 +111,7 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `shuffleAll clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.shuffleAll()
@@ -118,7 +121,7 @@ class ArtistDetailViewModelTest {
 
     @Test
     fun `addToQueue clears isPreparingPlayback on error`() = runTest {
-        coEvery { syncTracksForAlbumUseCase(any()) } throws RuntimeException("network down")
+        coEvery { gatherArtistTracksUseCase(any()) } throws RuntimeException("network down")
 
         val viewModel = createViewModel()
         viewModel.addToQueue()
@@ -143,8 +146,7 @@ class ArtistDetailViewModelTest {
                 sizeBytes = 0L, trackNumber = 2
             )
         )
-        coEvery { syncTracksForAlbumUseCase(any()) } returns Result.success(Unit)
-        coEvery { getTracksForAlbumIdsUseCase(any()) } returns tracks
+        coEvery { gatherArtistTracksUseCase(any()) } returns tracks
 
         var queuedTracks: List<Track>? = null
         every { playerManager.addToQueue(any<List<Track>>()) } answers {

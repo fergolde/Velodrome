@@ -109,7 +109,8 @@ data class AlbumDto(
     @param:Json(name = "artistId") val artistId: String? = null,
     @param:Json(name = "coverArt") val coverArt: String? = null,
     @param:Json(name = "year") val year: Int? = null,
-    @param:Json(name = "genre") val genre: String? = null
+    @param:Json(name = "genre") val genre: String? = null,
+    @param:Json(name = "songCount") val songCount: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
